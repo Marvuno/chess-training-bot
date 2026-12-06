@@ -1,12 +1,77 @@
 import json
+import os
 import random
 import re
 from typing import List, Tuple, Dict, Any, Set, Optional
 
 
+# How evenly the bot spreads its choices among book moves once it's inside your
+# opening: 0 = exactly master frequencies, 1 = every book move equally likely.
+# Default 0.5 (square-root weighting): 2nd/3rd moves come up noticeably more
+# often, but the main line still leads.
+BOOK_VARIETY = min(1.0, max(0.0, float(os.getenv("BOOK_VARIETY", "0.5"))))
+# Never pick book moves that masters play in under this share of games.
+BOOK_MIN_SHARE = float(os.getenv("BOOK_MIN_SHARE", "0.03"))
+
+
+def _temper(games: float) -> float:
+    return max(games, 0) ** (1.0 - BOOK_VARIETY) if games > 0 else 0.0
+
+
+_CASTLE_FIX = {"e1h1": "e1g1", "e1a1": "e1c1", "e8h8": "e8g8", "e8a8": "e8c8"}
+
+
+def standard_uci(board, uci: str) -> str:
+    """Lichess's explorer writes castling as king-takes-rook (e1h1); games use
+    e1g1. Convert, but only when it really is castling in this position."""
+    std = _CASTLE_FIX.get(uci)
+    if std is None:
+        return uci
+    import chess
+    piece = board.piece_at(chess.parse_square(uci[:2]))
+    return std if piece is not None and piece.piece_type == chess.KING else uci
+
+
+def _merge_nodes(a: dict, b: dict) -> dict:
+    if a.get('stats') and b.get('stats'):
+        a['stats'] = [x + y for x, y in zip(a['stats'], b['stats'])]
+    elif b.get('stats'):
+        a['stats'] = b['stats']
+    a['opening_name'] = a.get('opening_name') or b.get('opening_name')
+    a['eco'] = a.get('eco') or b.get('eco')
+    kids = a.setdefault('children', {})
+    for k, v in (b.get('children') or {}).items():
+        kids[k] = _merge_nodes(kids[k], v) if k in kids else v
+    return a
+
+
+def normalize_castling(trie: dict) -> dict:
+    """Rewrite king-takes-rook castling keys to standard UCI, in place."""
+    import chess
+
+    def walk(node, board):
+        kids = node.get('children') or {}
+        if any(k in _CASTLE_FIX for k in kids):
+            fixed = {}
+            for k, v in kids.items():
+                std = standard_uci(board, k)
+                fixed[std] = _merge_nodes(fixed[std], v) if std in fixed else v
+            node['children'] = kids = fixed
+        for k, v in kids.items():
+            try:
+                board.push_uci(k)
+            except ValueError:
+                continue
+            walk(v, board)
+            board.pop()
+
+    walk(trie, chess.Board())
+    return trie
+
+
 def load_trie(path: str) -> dict:
     with open(path, 'r', encoding='utf-8') as f:
-        return json.load(f)
+        return normalize_castling(json.load(f))
 
 def find_matching_nodes(
     node: dict,
@@ -56,6 +121,26 @@ def get_node_by_path(trie: dict, path: List[str]) -> dict:
         n = n.get('children', {}).get(move, {})
     return n
 
+def route_probability(trie: dict, path: List[str]) -> float:
+    """How likely masters are to reach the end of ``path`` in this exact move
+    order: the product of each move's share of games in its position.
+
+    The explorer counts a position the same however it was reached, so this is
+    what separates the main move order (1.e4 e5 2.Nf3 Nc6 3.d4) from rare
+    transpositions (1.d4 Nc6 2.e4 ...)."""
+    prob = 1.0
+    node = trie
+    for mv in path:
+        kids = node.get('children') or {}
+        total = sum(sum(c.get('stats') or [0]) for c in kids.values())
+        child = kids.get(mv)
+        if not child or not total:
+            return 0.0
+        prob *= sum(child.get('stats') or [0]) / total
+        node = child
+    return prob
+
+
 def _split_move_path(raw: str) -> List[str]:
     """Parse a stored move-path target (``"e2e4,e7e5,g1f3"`` or space-joined)."""
     return [m for m in raw.replace(",", " ").split() if m]
@@ -89,28 +174,48 @@ def candidate_moves_for_position(
     """
     matches = find_matching_nodes(trie, targets)
 
-    all_conts: List[Tuple[List[str], Set[str]]] = []
-    # build list of (full_continuation_path, matched_targets)
+    # Prefer the exact opening name: if "Scotch Game: Scotch Gambit" exists
+    # as a node, don't also chase longer names that merely contain it.
+    kept = []
+    for t in targets:
+        tl = t.lower()
+        exact = [m for m in matches if t in m[2] and (m[1].get('opening_name') or '').lower() == tl]
+        kept.extend(exact if exact else [m for m in matches if t in m[2]])
+    seen_paths = set()
+    matches = [m for m in kept if not (tuple(m[0]) in seen_paths or seen_paths.add(tuple(m[0])))]
+
+    all_conts: List[Tuple[List[str], Set[str], Tuple[str, ...], int]] = []
+    # build list of (full_continuation_path, matched_targets, target_path, target_games)
     for path, node, matched in matches:
+        target_games = route_probability(trie, path)
         for leaf in collect_full_continuations(path, node):
-            all_conts.append((leaf, matched))
+            all_conts.append((leaf, matched, tuple(path), target_games))
 
     k = len(current_seq)
     resp: Dict[str, Dict[str, Any]] = {}
 
-    for cont, matched in all_conts:
+    for cont, matched, target_path, target_games in all_conts:
         # only look at lines that begin with exactly current_seq
         if cont[:k] == current_seq and len(cont) > k:
             nxt = cont[k]
             full_path = cont[:k+1]
             child = get_node_by_path(trie, full_path)
-            stats = child.get('stats')
+            stats = child.get('stats') or [0, 0, 0]
             entry = resp.setdefault(nxt, {
-                'stats': stats,
+                'stats': list(stats),
                 'continuations': [],
-                'queried': set()
+                'queried': set(),
+                '_w': {},
             })
-            entry['stats'] = [x + y for x, y in zip(entry['stats'], stats)]
+            # Weight: before reaching the target, by how many master games
+            # reach the target via this route (so rare transpositions such as
+            # 1.d4 ... -> Scotch Gambit hardly ever get picked). Past the
+            # target, by how popular the move is in that position.
+            if k < len(target_path):
+                entry['_w'][target_path] = target_games
+            else:
+                entry['_w'][('pos',)] = _temper(sum(stats))
+                entry['past_target'] = True
             # record only those targets that actually matched here
             entry['queried'].update(matched)
             line = " ".join(cont)
@@ -131,27 +236,34 @@ def candidate_moves_for_position(
             continue
         stats = child.get('stats') or [0, 0, 0]
         entry = resp.setdefault(nxt, {
-            'stats': stats,
+            'stats': list(stats),
             'continuations': [],
             'queried': set(),
+            '_w': {},
         })
-        entry['stats'] = [x + y for x, y in zip(entry['stats'], stats)]
+        entry['_w'][('path', raw)] = max(_temper(sum(stats)), 1)
         entry['queried'].add(" ".join(tp))
         line = " ".join(tp)
         if line not in entry['continuations']:
             entry['continuations'].append(line)
 
-    # convert queried sets to sorted lists
+    # convert queried sets to sorted lists; collapse route weights
     for info in resp.values():
         info['queried'] = sorted(info['queried'])
+        info['weight'] = sum(info.pop('_w', {}).values())
 
     return resp
+
+def _past_target(info: Dict[str, Any]) -> bool:
+    return bool(info.get('past_target'))
+
 
 def choose_book_move(
     trie_: dict,
     targets: List[str],
     current_seq: List[str],
     path_targets: Optional[List[str]] = None,
+    main_line_only: bool = False,
 ) -> Optional[str]:
     # Return a weighted random book move leading toward the target openings
     # rather than a set of candidate moves
@@ -160,14 +272,30 @@ def choose_book_move(
     if not candidates_:
         return None
 
+    # Drop rare book moves (under BOOK_MIN_SHARE of this position's games),
+    # unless that would leave nothing.
+    node = get_node_by_path(trie_, current_seq)
+    kids = node.get('children') or {}
+    total = sum(sum(c.get('stats') or [0]) for c in kids.values())
+    if total and len(candidates_) > 1:
+        common = {u: i for u, i in candidates_.items()
+                  if sum((kids.get(u) or {}).get('stats') or [0]) / total >= BOOK_MIN_SHARE}
+        if common:
+            candidates_ = common
+
     moves_ = []
     weights = []
     for uci, info_ in candidates_.items():
-        stats = info_.get('stats') or [0, 0, 0]
         moves_.append(uci)
-        weights.append(sum(stats))
+        weights.append(info_.get('weight', sum(info_.get('stats') or [0])))
 
     print(f"Candidate moves for position: {moves_}")
+    if main_line_only:
+        # Same game every time: before your opening is reached follow its main
+        # move order; after that always the most-played master move.
+        def games(u):
+            return sum((kids.get(u) or {}).get('stats') or [0])
+        return max(moves_, key=lambda u: (weights[moves_.index(u)] if not _past_target(candidates_[u]) else 0, games(u)))
     if not any(weights):
         weights = [1] * len(moves_)
 

@@ -1,0 +1,7 @@
+{% macro acc4(a) -%}
+  {%- if a and a.total is not none -%}<b>{{ a.total }}</b>{%- else -%}<span class="muted">—</span>{%- endif -%}
+{%- endmacro %}
+{% macro err4(e) -%}
+  {%- if e and e.total is not none -%}<b>{{ e.total }}</b>{%- else -%}<span class="muted">—</span>{%- endif -%}
+{%- endmacro %}
+{% macro pawns(x) -%}{%- if x is none -%}<span class="muted">—</span>{%- else -%}{{ '%+.1f' % x }}{%- endif -%}{%- endmacro %}

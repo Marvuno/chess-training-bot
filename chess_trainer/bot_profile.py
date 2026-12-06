@@ -38,10 +38,14 @@ class BotProfile:
     our_color: bool = True  # True = White, False = Black
     opp_rating: int = 1500
     challenge_rating: int = 1500
-    challenge: int = 100
+    challenge: int = 0  # offset from the saved bot rating (see strength.py)
     preferred_color: str = "random"
     allowed_username: Optional[str] = None
     allow_all_challengers: bool = False
+    drill: bool = False      # opening-only games that stop at move DRILL_MOVES
+    sideline: bool = True    # occasionally play an offbeat move (club-level or rare master)
+    main_line_only: bool = False  # bot always plays the most-played book move
+    game_line: List[str] = field(default_factory=list)  # this game's chosen opening (moves)
 
     def get_openings_choice_from_user(self) -> None:
         def choose(options: List[str], color_name: str) -> List[str]:
@@ -102,7 +106,8 @@ class BotProfile:
         from chess_trainer.trainer import OUR_NAME
         import chess
 
-        if white_player["id"] == OUR_NAME:
+        # Lichess ids are always lowercase, while LICHESS_BOT_NAME may not be.
+        if (white_player.get("id") or "").casefold() == (OUR_NAME or "").casefold():
             self.our_color = chess.WHITE
             self.opp_rating = black_player["rating"]
         else:
@@ -112,9 +117,11 @@ class BotProfile:
 
     @staticmethod
     def strip_opening_name(opening: str) -> str:
-        if "-" not in opening:
-            return opening
-        return opening.split("-", 1)[1].strip()
+        # Default list items look like "e4 c6 - Caro-Kann Defense"; split only
+        # on " - " so hyphenated names (Caro-Kann) survive intact.
+        if " - " not in opening:
+            return opening.strip()
+        return opening.split(" - ", 1)[1].strip()
 
     def get_clean_openings(self) -> tuple[List[str], List[str]]:
         return (

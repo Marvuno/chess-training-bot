@@ -1,0 +1,57 @@
+{
+ "lines": [],
+ "recent": [
+  {
+   "name": null,
+   "path": [
+    "e2e4",
+    "e7e5",
+    "g1f3",
+    "b8c6",
+    "d2d4",
+    "e5d4",
+    "f3d4",
+    "c6d4",
+    "d1d4",
+    "d7d6",
+    "b1c3"
+   ]
+  },
+  {
+   "name": null,
+   "path": [
+    "e2e4",
+    "e7e5",
+    "g1f3",
+    "b8c6",
+    "d2d4",
+    "e5d4",
+    "f1c4",
+    "h7h6",
+    "c2c3"
+   ]
+  },
+  {
+   "name": null,
+   "path": [
+    "e2e4",
+    "e7e5",
+    "g1f3",
+    "b8c6",
+    "d2d4",
+    "e5d4",
+    "f3d4",
+    "g8f6",
+    "d4c6",
+    "b7c6",
+    "b1c3"
+   ]
+  }
+ ],
+ "settings": {
+  "color": "black",
+  "drill": false,
+  "sideline": true,
+  "main_line_only": false
+ }
+}

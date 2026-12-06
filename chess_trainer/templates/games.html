@@ -1,0 +1,94 @@
+{% from "_report_macros.html" import acc4, err4, pawns %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Imported Games - Chess Training Bot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
+  {% include "_style.html" %}
+  <style>
+    .shell { max-width: 1440px; }
+    .tbl-wrap { overflow-x: auto; }
+    table.rc { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.rc th { text-align: left; font-weight: 500; color: var(--color-neutral-500); font-size: 11px;
+                  text-transform: uppercase; letter-spacing: 0.06em; padding: 8px 10px;
+                  border-bottom: 1px solid var(--color-divider); white-space: nowrap; }
+    table.rc td { padding: 9px 10px; border-bottom: 1px solid var(--color-divider); vertical-align: top; }
+    table.rc td.num, table.rc th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    table.rc td.cmp, table.rc th.cmp { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+    table.rc td.muted:first-child { white-space: nowrap; }
+    .muted { color: var(--color-neutral-500); }
+    a { color: var(--color-accent-300); }
+    .filters { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 14px; }
+    .filters select { background: var(--color-neutral-900, #1c1e2b); color: inherit; border: 1px solid var(--color-divider);
+                      border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 13px; }
+    .pager { display: flex; gap: 10px; align-items: center; margin-top: 14px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="masthead">
+      <div>
+        <div class="masthead-title">Imported Games</div>
+        <div class="masthead-sub">Your Lichess Games vs Humans, Newest First</div>
+      </div>
+      <div class="masthead-meta">
+        <a class="btn btn-ghost" href="/report" style="text-decoration:none">&larr; Back to Report Card</a>
+      </div>
+    </header>
+    <section class="panel">
+      <form class="filters" method="get" action="/report/games">
+        <div><div class="sub-label">Opening</div>
+          <select name="opening">
+            <option value="">All Openings</option>
+            {% for f in families %}<option value="{{ f }}" {{ 'selected' if f == opening }}>{{ f }}</option>{% endfor %}
+          </select></div>
+        <div><div class="sub-label">Side</div>
+          <select name="side">
+            <option value="">Both</option>
+            <option value="white" {{ 'selected' if side == 'white' }}>White</option>
+            <option value="black" {{ 'selected' if side == 'black' }}>Black</option>
+          </select></div>
+        <div><div class="sub-label">Result</div>
+          <select name="result">
+            <option value="">All</option>
+            {% for v, l in [('win','Wins'), ('draw','Draws'), ('loss','Losses')] %}<option value="{{ v }}" {{ 'selected' if result == v }}>{{ l }}</option>{% endfor %}
+          </select></div>
+        <button class="btn btn-primary" type="submit">Filter</button>
+        <span class="muted" style="font-size:13px">{{ total }} Game{{ 's' if total != 1 }}</span>
+      </form>
+      {% if total %}
+        <div class="tbl-wrap"><table class="rc">
+          <thead><tr><th>Date</th><th>Opening</th><th>Side</th><th>Result</th><th class="cmp">You vs Opp</th>
+            <th class="num">Eval @ 12</th><th class="cmp">Book Exit</th><th class="cmp">Mistakes + Blunders</th>
+            <th class="cmp">Accuracy %</th><th></th></tr></thead>
+          <tbody>
+          {% for g in games %}
+            <tr>
+              <td class="muted">{{ g.date }}</td><td>{{ g.opening }}</td><td>{{ g.color|title }}</td>
+              <td>{{ {1: 'Win', 0.5: 'Draw', 0: 'Loss'}.get(g.score, '—') }}</td>
+              <td class="cmp">{{ g.my_rating or '—' }} <span class="muted">vs</span> {{ g.opp_rating or '—' }}</td>
+              <td class="num">{{ pawns(g.eval12) }}</td>
+              <td class="cmp">{% if g.book_exit %}Move {{ g.book_exit.move }} <span class="muted">({{ g.book_exit.by|title }})</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+              <td class="cmp">{{ err4(g.errors) }}</td>
+              <td class="cmp">{{ acc4(g.accuracy) }}</td>
+              <td style="white-space:nowrap"><a href="{{ g.url }}" target="_blank" rel="noopener">View</a></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table></div>
+
+        <div class="pager">
+          {% if page > 1 %}<a class="btn btn-ghost" href="?{{ qs }}&page={{ page - 1 }}" style="text-decoration:none">&larr; Newer</a>{% endif %}
+          <span class="muted">Page {{ page }} of {{ pages }}</span>
+          {% if page < pages %}<a class="btn btn-ghost" href="?{{ qs }}&page={{ page + 1 }}" style="text-decoration:none">Older &rarr;</a>{% endif %}
+        </div>
+      {% else %}
+        <p class="muted">No Games Match. {% if not families %}Import Your Games From the Report Card First.{% endif %}</p>
+      {% endif %}
+    </section>
+  </div>
+</body>
+</html>

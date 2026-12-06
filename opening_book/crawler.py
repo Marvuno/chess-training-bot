@@ -4,6 +4,11 @@ import json
 import requests
 import chess
 import logging
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 from typing import Dict, Tuple, Optional
 
 logging.basicConfig(format='%(asctime)s - %(levelname)s - %(message)s', level=logging.INFO)
@@ -52,11 +57,14 @@ def fetch_book_moves(play: Optional[str], top_n: int) -> list:
         params['play'] = play
     params['moves'] = top_n
 
-    response = requests.get(EXPLORER_URL, params=params)
+    # The explorer requires a Lichess token for every request.
+    token = os.getenv("EXPLORER_TOKEN") or os.getenv("LICHESS_BOT_TOKEN")
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    response = requests.get(EXPLORER_URL, params=params, headers=headers)
     if response.status_code == 429:
         logger.warning(f'Rate limit hit, sleeping {SLEEP_TIME}s and retrying')
         time.sleep(SLEEP_TIME)
-        response = requests.get(EXPLORER_URL, params=params)
+        response = requests.get(EXPLORER_URL, params=params, headers=headers)
     response.raise_for_status()
     return response.json().get('moves', [])
 

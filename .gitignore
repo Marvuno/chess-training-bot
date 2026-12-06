@@ -199,3 +199,10 @@ cython_debug/
 
 .idea
 chess-trainer-venv/
+
+# self-calibrating bot rating
+bot_strength.json
+training_log.json
+opening_book_deepened.json
+my_games.json
+lichess_db_cache.json

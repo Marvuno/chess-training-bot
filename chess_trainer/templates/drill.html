@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Line Trainer - Chess Training Bot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
+  {% include "_style.html" %}
+</head>
+<body>
+  <div class="shell">
+    <header class="masthead">
+      <div>
+        <div class="masthead-title">Line Trainer</div>
+        <div class="masthead-sub">Play Your Side Move by Move &mdash; Every Move Is Checked Against Your Main Line</div>
+      </div>
+      <div class="masthead-meta">
+        <span class="stat is-on"><span class="stat-dot"></span>{{ book_label }}</span>
+        <a class="btn btn-ghost" href="/" style="text-decoration:none">&larr; Back to Setup</a>
+      </div>
+    </header>
+    <script id="initial-state" type="application/json">{{ state|tojson }}</script>
+    <div id="drill-root"></div>
+  </div>
+  <script src="{{ url_for('static', filename='ui/dist/bundle.js') }}"></script>
+</body>
+</html>

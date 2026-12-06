@@ -139,7 +139,50 @@ def filter_by_preferences(moves, prefs):
     # no named openings so just return everything sinc we can't filter
     return moves
 
-def get_book_move(board, bot_profile: BotProfile, max_ply=20, top_n=5):
+BOOK_MAX_PLY = int(os.getenv("BOOK_MAX_PLY", "24"))
+# Chance the bot steers toward a due weak spot when one is reachable from here.
+WEAK_STEER = float(os.getenv("WEAK_SPOT_STEER", "0.75"))
+
+
+def weak_spot_move(board, bot_profile: BotProfile):
+    """If a due weak spot lies further down this line, return the bot move that
+    heads for it (with probability WEAK_STEER). Spots missed more often are
+    favoured."""
+    try:
+        from chess_trainer import training_log
+    except Exception:
+        return None
+    if random.random() >= WEAK_STEER:
+        return None
+    user_side = "black" if bot_profile.our_color == chess.WHITE else "white"
+    seq = [m.uci() for m in board.move_stack]
+    k = len(seq)
+    options = {}
+    line = list(getattr(bot_profile, "game_line", []) or [])
+    for key, spot in training_log.due_spots(user_side).items():
+        path = key.split()
+        if len(path) <= k or path[:k] != seq:
+            continue
+        # stay inside today's announced opening
+        n = min(len(line), len(path))
+        if line and path[:n] != line[:n]:
+            continue
+        mv = path[k]
+        try:
+            if chess.Move.from_uci(mv) not in board.legal_moves:
+                continue
+        except ValueError:
+            continue
+        options[mv] = options.get(mv, 0) + spot.get("misses", 1)
+    if not options:
+        return None
+    moves = list(options)
+    return random.choices(moves, weights=[options[m] for m in moves], k=1)[0]
+
+
+def get_book_move(board, bot_profile: BotProfile, max_ply=None, top_n=5):
+    if max_ply is None:
+        max_ply = BOOK_MAX_PLY  # book moves stop here even if the book goes deeper
     ply = len(board.move_stack)
     if ply >= max_ply:
         return None
@@ -169,13 +212,22 @@ def get_book_move(board, bot_profile: BotProfile, max_ply=20, top_n=5):
     # unfiltered UCIs for debug
     # unfiltered_moves = [m['uci'] for m in response]
 
+    main_line_only = bool(getattr(bot_profile, "main_line_only", False))
+    # Steer back to your weak spots (positions you got wrong before).
+    if local_db is not None and _LOCAL_BOOK is not None and chess is not None and not main_line_only:
+        steer = weak_spot_move(board, bot_profile)
+        if steer:
+            print(f"Steering toward a weak spot: {steer}")
+            return steer
+
     # try direct lookup in local database for preferred variation
     if local_db is not None and _LOCAL_BOOK is not None:
         seq = [m.uci() for m in board.move_stack]
         print("*" * 20)
         print("Using direct local DB lookup")
         print(f"Current sequence: {seq}")
-        targeted = local_db.choose_book_move(_LOCAL_BOOK, prefs, seq, path_prefs)
+        targeted = local_db.choose_book_move(_LOCAL_BOOK, prefs, seq, path_prefs,
+                                             main_line_only=main_line_only)
         if targeted is not None:
             # print(f"Unfiltered: {unfiltered_moves}")
 

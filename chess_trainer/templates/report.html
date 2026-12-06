@@ -1,0 +1,234 @@
+{% from "_report_macros.html" import acc4, err4, pawns %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Opening Report Card - Chess Training Bot</title>
+  {% if mg.state.running %}<meta http-equiv="refresh" content="5">{% endif %}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
+  {% include "_style.html" %}
+  <style>
+    .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 20px; }
+    .kpi-label { color: var(--color-neutral-500); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+    .kpi-value { font-size: 26px; font-weight: 500; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .stack { display: grid; gap: 20px; }
+    table.rc { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.rc th { text-align: left; font-weight: 500; color: var(--color-neutral-500); font-size: 11px;
+                  text-transform: uppercase; letter-spacing: 0.06em;
+                  padding: 8px 10px; border-bottom: 1px solid var(--color-divider); white-space: nowrap; }
+    table.rc td { padding: 9px 10px; border-bottom: 1px solid var(--color-divider); vertical-align: top; }
+    table.rc td.num, table.rc th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .muted { color: var(--color-neutral-500); }
+    .bar { height: 7px; border-radius: 4px; background: var(--color-neutral-800); width: 140px; display: inline-block;
+           vertical-align: middle; margin-left: 8px; overflow: hidden; }
+    .bar > span { display: block; height: 100%; background: var(--color-accent); }
+    .pill { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px;
+            border: 1px solid var(--color-divider); color: var(--color-neutral-300); white-space: nowrap; }
+    .pill.due { border-color: #e0666f; color: #f1a3a9; }
+    .pill.ok { border-color: #5fd08b; color: #9fe3b8; }
+    .dev { white-space: nowrap; }
+    a { color: var(--color-accent-300); }
+    .shell { max-width: 1440px; }
+    .tbl-wrap { overflow-x: auto; }
+    table.rc td.muted:first-child { white-space: nowrap; }
+    .small-sample td { opacity: .45; }
+    table.rc td:first-child a { white-space: nowrap; }
+    .imp-status { font-size: 13px; color: var(--color-neutral-300); margin: 4px 0 12px; }
+    .imp-status.bad { color: #f1a3a9; }
+    table.rc td.cmp, table.rc th.cmp { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    @media (max-width: 800px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .del-btn { background: none; border: 1px solid rgba(224,102,111,.5); color: #f1a3a9; border-radius: 6px;
+               padding: 1px 8px; font: inherit; font-size: 11.5px; cursor: pointer; }
+    .del-btn:hover { background: rgba(224,102,111,.15); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="masthead">
+      <div>
+        <div class="masthead-title">Opening Report Card</div>
+        <div class="masthead-sub">How Well You're Holding Your Lines, Where You Slip, and Which Weak Spots Are Still Due</div>
+      </div>
+      <div class="masthead-meta">
+        <span class="stat is-on"><span class="stat-dot"></span>{{ engine_label }}</span>
+        <a class="btn btn-ghost" href="/" style="text-decoration:none">&larr; Back to Setup</a>
+      </div>
+    </header>
+
+
+    <section class="panel" style="margin-bottom:20px">
+      <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center">
+        <h2 class="panel-title">My Lichess Games (vs Humans)</h2>
+        <form method="post" action="/import" style="margin:0">
+          <button class="btn btn-primary" type="submit" {% if mg.state.running %}disabled{% endif %}>
+            {% if mg.count %}Import New Games{% else %}Import My Lichess Games{% endif %}</button>
+        </form>
+      </div>
+      {% if mg.state.running %}
+        <p class="imp-status">{{ mg.state.stage }}&hellip; {{ mg.state.done }}{% if mg.state.total %} / {{ mg.state.total }}{% endif %} Games (Auto-Refreshing)</p>
+      {% elif mg.state.message %}
+        <p class="imp-status {{ '' if mg.state.ok else 'bad' }}">{{ mg.state.message }}</p>
+      {% endif %}
+      {% if mg.count %}
+        <div class="sides" style="max-width:300px;margin:0 0 12px">
+          {% for v, l in [('', 'All'), ('white', 'White'), ('black', 'Black')] %}
+            <a class="side-opt {{ 'is-on' if mg_side == v }}" href="/report{{ '?side=' ~ v if v }}" style="text-decoration:none;text-align:center">{{ l }}</a>
+          {% endfor %}
+        </div>
+        <p style="font-size:14px;margin:0 0 6px">Overall Performance Rating: <b>{{ mg.perf or '—' }}</b>
+          {% if mg.my_avg %}<span class="muted">(Your Average Rating in These Games: {{ mg.my_avg }})</span>{% endif %}</p>
+        <p class="muted" style="font-size:12px;margin:0 0 10px">{{ mg.count }} Games &middot; {{ mg.lichess_analysed }} Analysed by Lichess, {{ mg.count - mg.lichess_analysed }} by Your Stockfish &middot;
+          Faded Rows Have Fewer Than {{ mg.min_games }} Games</p>
+        <div class="tbl-wrap"><table class="rc">
+          <thead><tr>
+            <th>Opening</th><th>Side</th><th class="num">Games</th><th class="num">W / D / L</th>
+            <th class="cmp">Performance</th><th class="cmp">Score vs Expected</th>
+            <th class="cmp">Book Exit: Move &middot; By You &middot; Eval</th>
+            <th class="cmp">Mistakes + Blunders / Game</th>
+            <th class="cmp">Accuracy %</th>
+          </tr></thead>
+          <tbody>
+          {% for o in mg.rows if not mg_side or o.color == mg_side %}
+            <tr class="{{ 'small-sample' if o.small }}">
+              <td><a href="/report/games?opening={{ o.family|urlencode }}&side={{ o.color }}">{{ o.family }}</a></td><td>{{ o.color|title }}</td><td class="num">{{ o.games }}</td>
+              <td class="num">{{ o.w }} / {{ o.d }} / {{ o.l }}</td>
+              <td class="cmp"><b>{{ o.perf or '—' }}</b></td>
+              <td class="cmp">{% if o.score_pct is not none %}{% set pp = o.score_pct - o.expected_pct %}{{ o.score_pct }}% <span class="muted">vs {{ o.expected_pct }}%</span>
+                  <b style="color:{{ '#9fe3b8' if pp >= 0 else '#f1a3a9' }}" title="{{ '%+.1f' % o.score_diff }} Game Points vs Expected Over {{ o.games }} Games">{{ '%+d' % pp }}%</b>{% else %}<span class="muted">—</span>{% endif %}</td>
+              <td class="cmp">{% if o.exit_move %}{{ o.exit_move }} <span class="muted">&middot;</span> {{ o.exit_by_you if o.exit_by_you is not none else '—' }}{% if o.exit_by_you is not none %}%{% endif %} <span class="muted">&middot;</span> {{ pawns(o.exit_eval) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+              <td class="cmp">{{ err4(o.err) }}</td>
+              <td class="cmp">{{ acc4(o.acc) }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table></div>
+        <p class="muted" style="font-size:12px;margin-top:10px">
+          <b>Performance</b> = The Rating You Played At: Average Opponent Rating Plus the Difference Your Score Implies (Elo Formula).
+          <b>Score vs Expected</b> = Your Score Compared With What the Rating Gaps Predict (Elo Formula); the Bold Number Is How Many Percentage Points You Score Above (+) or Below (&minus;) That (Hover It for the Total in Game Points).
+          <b>Book Exit</b> = Average Move Where the Game Left the Opening Book, How Often You Were the One to Leave (Rather Than Your Opponent), and the Eval Right After.
+          <b>Mistakes + Blunders</b> = Average Per Game. <b>Accuracy %</b> = Lichess Method, Whole Game.</p>
+
+        <div style="margin-top:16px">
+          <a class="btn btn-ghost" href="/report/games{{ '?side=' ~ mg_side if mg_side }}" style="text-decoration:none">View All Imported Games ({{ mg.count }}) &rarr;</a>
+        </div>
+      {% elif not mg.state.running %}
+        <p class="muted">Not Imported Yet. Click the Button to Download Your Games and Analyse Them (Uses LICHESS_USERNAME From .env).</p>
+      {% endif %}
+    </section>
+
+    <h2 class="panel-title" style="margin:6px 0 4px">Games vs the Training Bot</h2>
+    {% if r.perf %}<p style="font-size:14px;margin:0 0 12px">Performance Rating vs the Bot: <b>{{ r.perf }}</b>
+      <span class="muted">(On the Bot&rsquo;s Own Rating Scale, Not Lichess Elo)</span></p>{% endif %}
+    {% if r.total_games == 0 %}
+      <section class="panel"><p class="muted">No Games Recorded Yet. Play a Game Against the Bot and Come Back Here.</p></section>
+    {% else %}
+    <div class="kpis">
+      <section class="panel"><div class="kpi-label">Games logged</div><div class="kpi-value">{{ r.total_games }}</div></section>
+      <section class="panel"><div class="kpi-label">Openings practised</div><div class="kpi-value">{{ r.openings|length }}</div></section>
+      <section class="panel"><div class="kpi-label">Weak spots due</div><div class="kpi-value">{{ r.due_count }}</div></section>
+      <section class="panel"><div class="kpi-label">Weak spots mastered</div><div class="kpi-value">{{ r.mastered_count }}</div></section>
+    </div>
+
+    <div class="stack">
+      <section class="panel">
+        <h2 class="panel-title" style="margin-bottom:12px">By opening</h2>
+        <div class="tbl-wrap"><table class="rc">
+          <thead><tr>
+            <th>Opening</th><th class="num">Games</th><th class="num">W / D / L</th><th class="num">Avg bot rating</th>
+            <th class="cmp">Performance</th><th class="num">Score</th>
+            <th class="cmp">Book Exit: Move &middot; By You &middot; Eval</th>
+            <th class="cmp">Mistakes + Blunders / Game</th>
+            <th class="cmp">Accuracy %</th>
+          </tr></thead>
+          <tbody>
+          {% for o in r.openings %}
+            <tr>
+              <td>{{ o.opening }}{% if o.drills %} <span class="muted">({{ o.drills }} Drill{{ 's' if o.drills != 1 }})</span>{% endif %}</td>
+              <td class="num">{{ o.games }}</td>
+              <td class="num">{{ o.w }} / {{ o.d }} / {{ o.l }}</td>
+              <td class="num">{{ o.avg_bot or '—' }}</td>
+              <td class="cmp"><b>{{ o.perf or '—' }}</b></td>
+              <td class="num">{{ o.score_pct ~ '%' if o.score_pct is not none else '—' }}</td>
+              <td class="cmp">{% if o.exit_move %}{{ o.exit_move }} <span class="muted">&middot;</span> {{ o.exit_by_you if o.exit_by_you is not none else '—' }}{% if o.exit_by_you is not none %}%{% endif %} <span class="muted">&middot;</span> {{ pawns(o.exit_eval) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+              <td class="cmp">{{ err4(o.avg_err) }}</td>
+              <td class="cmp">{{ acc4(o.avg_acc) }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table></div>
+        <p class="muted" style="font-size:12px;margin-top:10px">
+          <b>Score</b> = Wins Plus Half the Draws, as a % of Games. The Bot Plays at Your Level, So 50% Is Par.
+          <b>Book Exit</b>, <b>Mistakes + Blunders</b> and <b>Accuracy %</b> Mean the Same as in the Section Above.</p>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title" style="margin-bottom:12px">Weak spots</h2>
+        {% if r.weak_spots %}
+        <div class="tbl-wrap"><table class="rc">
+          <thead><tr>
+            <th>Status</th><th>Position (your move)</th><th>Opening</th><th>You played</th><th>Right move</th>
+            <th class="num">Misses</th><th class="num">Streak</th><th>Last seen</th>
+          </tr></thead>
+          <tbody>
+          {% for s in r.weak_spots %}
+            <tr>
+              <td>{% if s.mastered %}<span class="pill ok">Mastered</span>{% else %}<span class="pill due">Due</span>{% endif %}</td>
+              <td>Move {{ s.label.split('.')[0] }} <span class="muted">({{ s.side|title }})</span></td>
+              <td class="muted">{{ s.opening or '' }}</td>
+              <td>{{ s.last_played_san or s.last_played }}</td>
+              <td>{{ (s.expected_san or s.expected)|join(', ') }}</td>
+              <td class="num">{{ s.misses }}</td>
+              <td class="num">{{ s.streak }}/{{ r.mastered_streak }}</td>
+              <td class="muted">{{ s.last_seen }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table></div>
+        <p class="muted" style="font-size:12px;margin-top:10px">"Position" Shows the Move You Got Wrong. Due Spots Are Steered Back Into Your Games Until You
+          Get Them Right {{ r.mastered_streak }} Times in a Row.</p>
+        {% else %}<p class="muted">None Yet.</p>{% endif %}
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title" style="margin-bottom:12px">Recent games</h2>
+        <div class="tbl-wrap"><table class="rc">
+          <thead><tr><th>Date</th><th>Opening</th><th>You</th><th>Result</th><th class="num">Bot rating</th>
+            <th class="cmp">Book Exit</th>
+            <th class="cmp">Mistakes + Blunders</th><th class="cmp">Accuracy %</th><th>Notes</th><th></th></tr></thead>
+          <tbody>
+          {% for g in r.recent %}
+            <tr>
+              <td class="muted">{{ g.date }}</td>
+              <td>{{ g.opening or '—' }}</td>
+              <td>{{ g.your_color|title }}</td>
+              <td>{{ {1: 'Win', 0.5: 'Draw', 0: 'Loss'}.get(g.your_score, '—') }}</td>
+              <td class="num">
+                {% if g.bot_played_at %}{{ g.bot_played_at }}{% if g.bot_rating_after is not none and g.bot_rating_after is defined %}
+                  <span class="muted">&rarr; {{ g.bot_rating_after }}</span>{% elif g.drill %} <span class="muted">(Unrated)</span>{% endif %}
+                {% else %}<span class="muted">—</span>{% endif %}
+              </td>
+              <td class="cmp">{% if g.book_exit %}Move {{ g.book_exit.move }} <span class="muted">({{ g.book_exit.by|title }})</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+              <td class="cmp">{{ err4(g.errors) }}</td>
+              <td class="cmp">{{ acc4(g.accuracy) }}</td>
+              <td class="muted">
+                {% if g.drill %}<span class="pill">Drill</span>{% endif %}
+                {% if g.sideline %}<span class="pill">Sideline {{ g.sideline }}</span>{% endif %}
+              </td>
+              <td style="white-space:nowrap"><a href="{{ g.url }}" target="_blank" rel="noopener">View</a>
+                <form method="post" action="/report/delete-bot-game" style="display:inline;margin-left:10px" onsubmit="return confirm('Delete this game from the records?');">
+                <input type="hidden" name="id" value="{{ g.id }}">
+                <button type="submit" class="del-btn" title="Delete this game from the records">Delete</button></form></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table></div>
+      </section>
+    </div>
+    {% endif %}
+  </div>
+</body>
+</html>
