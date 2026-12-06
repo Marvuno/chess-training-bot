@@ -200,9 +200,15 @@ cython_debug/
 .idea
 chess-trainer-venv/
 
-# self-calibrating bot rating
+# Personal data created while using the app (never commit)
 bot_strength.json
 training_log.json
 opening_book_deepened.json
 my_games.json
 lichess_db_cache.json
+repertoire.json
+*.json.tmp
+
+# Your opening book: un-comment to keep it private.
+# Leave it tracked if you want people who clone the repo to get a ready-made book.
+# opening_book.json
