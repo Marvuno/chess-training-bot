@@ -1,81 +1,196 @@
 # Chess Training Bot
 
-A simple chess bot for [lichess.org](https://lichess.org) that plays moves using the lichess opening explorer with the Masters' database. Once we're out of book moves, the bot will try to match the opponent's rating so that you always get a fair game, using Stockfish. The idea is to have a bot that plays into the same lines every time to practise playing specific openings. 
+A personal trainer for your opening repertoire. You pick the openings you want to practise. Then:
 
-While using the Masters' database, moves are chosen uniformly randomly from the top 5. This allows for some non-determinism in terms of where each game goes, so even within the same lines, slightly different moves will be chosen. This is of course barring the fact that the bot will play into the exact starting position, if for example it requires 3 moves to get there, e.g., the Vienna requires e4 e5 Nc3. The first 10 moves or 20 ply are played using the opening explorer. 
+- A **Lichess bot** challenges you and plays those openings at a strength that matches yours.
+- A **chat coach** explains your mistakes during the game.
+- A **Line Trainer** in your browser drills the moves until you know them.
+- A **report card** shows which openings need work, using your bot games and your real Lichess games.
 
-I found that using the complete Lichess database made for a poor choice for this bot since among the top 5 moves in many opening positions, blunders appear quite frequently (almost too frequently!)
+It runs on your own PC (Windows). Lichess is used for the games themselves, and the move analysis runs locally with Stockfish.
 
-## Setup
+---
 
-1. **Install Stockfish, Python dependencies, build the frontend, and prepare the opening book**
-   ```bash
-   ./setup.sh
-   ```
-   The helper script first checks whether a Stockfish binary is already available. If not, it will try to install one via `apt-get` (when available) and otherwise prints instructions so you can install it manually and/or set `STOCKFISH_PATH` in your environment. Afterwards the script runs `python -m pip install -r requirements.txt`, builds the local Masters opening database by running the crawler (skipping the crawl if the JSON file already exists), and, when `npm` is present, installs the frontend packages and builds the production bundle. Set `FORCE_REBUILD_OPENING_BOOK=1` when invoking the script to refresh the database from scratch.
+## 1. One-time setup
 
-   Prefer to run the steps yourself? Install Stockfish using your platform of choice, then run:
-   ```bash
-   python3 -m pip install -r requirements.txt
-   npm install
-   npm run build
-   ```
+### What you need
+- **Python 3.10 or newer**: https://www.python.org/downloads/ (tick "Add Python to PATH" when installing).
+- **Two Lichess accounts:**
+  - your normal account (the one you play with), and
+  - a **separate, brand-new account** for the bot. Upgrading to a bot is permanent, and the account must have played no games.
+- **Stockfish** is included in the `stockfish` folder, so there is nothing to install.
 
-2. **Configure your environment**
-   Copy `.env_example` to `.env` and replace the token value with your Lichess bot token.
-
-   Note: You will need to create a Lichess BOT account first, see instructions here: https://lichess.org/api#tag/Bot/operation/botAccountUpgrade
-   ```bash
-   cp .env_example .env
-   # edit .env and set LICHESS_BOT_TOKEN
-   ```
-
-## Building or refreshing the local opening database
-
-The bot prefers using a local copy of the Lichess Masters opening explorer to avoid repeated API calls and to guarantee consistent move choices. The JSON file (`opening_book.json`) lives at the repository root.
-
-To (re)build the database manually run:
-
-```bash
-python -m opening_book.crawler
+### Step 1: Install the Python packages
+Open **Command Prompt** in the project folder (type `cmd` in the folder's address bar and press Enter), then run:
+```
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-The crawler walks the Masters explorer up to depth 8 by default and may take several minutes. It requires network access and respects the API rate limits by sleeping between bursts of requests. You can safely re-run the command at any time; it resumes from the existing file unless you delete it first.
+### Step 2: Make the bot account a Lichess BOT
+1. Log in to Lichess with the **bot account**.
+2. Go to https://lichess.org/account/oauth/token/create.
+3. Tick **Play games with the bot API** (`bot:play`), **Create, accept, decline challenges** (`challenge:write`) and **Play games with the board API** (`board:play`). Create the token and copy it. It is a long text starting with `lip_`.
+4. In Command Prompt, run this, with your token in place of `YOUR_TOKEN`:
+   ```
+   curl -d "" https://lichess.org/api/bot/account/upgrade -H "Authorization: Bearer YOUR_TOKEN"
+   ```
+   The reply `{"ok":true}` means it worked.
 
-The setup script (`./setup.sh`) invokes the crawler automatically whenever the file is missing. Pass `FORCE_REBUILD_OPENING_BOOK=1 ./setup.sh` to force a full rebuild.
-## Running the bot
+### Step 3: Fill in your settings
+Copy `.env_example` to a new file named `.env` in the same folder and open it in Notepad. Set these four lines:
+```
+LICHESS_BOT_TOKEN="lip_..."                 # the token from Step 2
+LICHESS_BOT_NAME="YourBotAccountName"       # the bot account's username
+STOCKFISH_PATH="stockfish/stockfish-windows-x86-64-universal.exe"
+LICHESS_USERNAME="YourLichessName"          # YOUR normal account; the bot only plays you
+```
+Everything else in `.env` is optional and explained in the file.
 
-Execute the package as a module:
+### Step 4: Get the opening book
+The bot plays openings from a local file, `opening_book.json`.
+- **If someone gave you one,** put it in the project folder.
+- **Otherwise, build a starter book** (takes several minutes and needs internet):
+  ```
+  .venv\Scripts\python.exe -m opening_book.crawler
+  ```
+The openings you train are then extended automatically in the background (see "How the opening book grows").
 
-```bash
-python -m chess_trainer.trainer
+---
+
+## 2. Starting the app
+
+Double-click **`LAUNCH.bat`**. A black window opens; keep it open while you train, because it is the app. Then go to **http://localhost:8000** in your browser.
+
+To stop the app, close the black window.
+
+---
+
+## 3. Playing the bot (Setup page)
+
+### Pick your openings
+- **Search box** (the fastest way). Type:
+  - words in any order: `najdorf english`, `goring`, `caro kann advance`, `queens gambit declined`; or
+  - moves: `e4 c5 Nf3 d6` or `1.e4 e5 2.Nf3 Nc6 3.d4`.
+
+  Openings where you have **weak spots** appear first, with a red "Weak" badge.
+- **Top 100 Lines:** the 100 most-played specific lines. Filter by **White's Choice** (lines White steers into, like the Göring Gambit or Alapin) or **Black's Choice** (defences like the Najdorf or the Caro-Kann Advance).
+- **Full Move Tree:** browse move by move, if you'd rather.
+- **My Repertoire** (at the top): your saved picks and the lines you recently drilled, one click to tick.
+
+Tick one or more lines. Hover over a line to see it on the board. **If you tick nothing**, the bot picks a popular opening for you each game.
+
+### Choose your colour and training modes
+- **You play as:** White, Black or Random. The bot keeps this colour even when you press Rematch on Lichess: it declines the swapped rematch and sends a new challenge with the right colours, so just accept that one.
+- **Drill Mode:** opening only. The game stops at move 12 with a summary and doesn't change the bot's rating.
+- **Main Line Only:** the bot always plays the most popular master move. Same line every game, which is good for first learning a line.
+- **Sideline Mode:** now and then (at most once a game) the bot plays an unusual but reasonable move inside your opening, the kind club players actually play. Find the best answer.
+
+### Start
+Click **Start Challenge**. A challenge appears on Lichess (in your normal account), so accept it. Your picks, colour and modes are saved for next time.
+
+### During the game
+- The bot announces the opening and its first moves in the chat, and tells you when its book ends and Stockfish takes over.
+- The **coach** posts in the game chat when you make a mistake or blunder. Each message shows the evaluation change, what went wrong, the better move and why. It also tells you when you leave your chosen line or leave master theory, and what masters play there.
+- Type **`--best`** in the chat for the top 3 moves in the position, with reasons. Type **`--help`** for the commands.
+- Time control is 45+30 by default (`CLOCK_MINUTES` / `CLOCK_INCREMENT` in `.env`). Games are unrated.
+
+### Bot strength
+You don't set the strength. The bot has its own rating that moves after every game: it goes up when you win and down when you lose, so it settles at your level. To stop the coach from chatting, set `COACH="off"` in `.env`. Your stats are still recorded.
+
+---
+
+## 4. Line Trainer (memorise lines)
+
+Click **Line Trainer** on the Setup page, or go to http://localhost:8000/drill.
+
+1. Pick an opening (your weak openings are listed first), your side, and how deep to drill (move 6 to 12).
+2. Choose who the opponent plays like:
+   - **Master Moves:** the common replies from master games.
+   - **Club Moves:** what 1800–2500 rated Lichess players actually play.
+3. Make your moves on the board. Any of the **top 3 popular moves** counts as correct. After the book ends, any move close to Stockfish's best counts.
+
+Options:
+- **Memorization Mode:** arrows show the top moves (thicker arrow = more popular). Use it to learn a line before testing yourself; it isn't scored.
+- **Sideline Mode:** once per rep, the opponent may throw in an unusual move after the opening is reached.
+- **Hint / Show Move**, move sounds, and an evaluation at the end of each rep.
+
+**Prep Priorities** (below the board) lists the lines from your real Lichess games where you lose the most points. Click **Drill This** to practise exactly that position. If the list is empty, click **Add Move Data** (it needs your imported games, see below).
+
+Mistakes you make here become **weak spots**, just like in bot games.
+
+---
+
+## 5. Weak spots
+
+Whenever you play the wrong move in a book position (in a bot game, in the Line Trainer, or in your imported Lichess games), that position becomes a **weak spot**. The bot and the Line Trainer then steer you back into those positions. After you get a weak spot right **3 times in a row**, it counts as mastered.
+
+---
+
+## 6. Report card
+
+Click **Opening Report Card** on the Setup page, or go to http://localhost:8000/report.
+
+- **Import My Lichess Games:** downloads your blitz, rapid and classical games against humans and analyses them. The first import of a few thousand games takes a while. The black window shows progress, and you can keep training meanwhile.
+- **Per opening**, for your real games (with a White/Black filter) and separately for your bot games, the report shows:
+
+  | Column | What it means |
+  |---|---|
+  | Performance | The rating you played at in that opening |
+  | Score vs Expected | Real games only. How much better or worse you scored than the rating gaps predict. For bot games the report shows a plain **Score**, where 50% is par. |
+  | Book Exit | When the game left master theory, who left it, and the evaluation right after |
+  | Mistakes + Blunders | Average per game |
+  | Accuracy % | Calculated the same way as Lichess |
+- **Weak Spots:** your current weak spots.
+- **Recent Games:** your bot games. Click **View** to open a game on Lichess, or **Delete** to remove a game from your records.
+- **View All Imported Games** opens a separate table of your Lichess games.
+
+**Small samples:** with only a few games, Score vs Expected and Performance swing a lot from luck. Trust them after about 30 games in an opening.
+
+---
+
+## 7. How the opening book grows
+
+When you train an opening, the app automatically downloads deeper moves for it from the Lichess masters database in the background, once per opening (up to move 12 by default). After that, everything runs from your local file. Club moves are fetched only when needed and are cached.
+
+You can also deepen an opening by hand:
+```
+DEEPEN.bat "Scotch Game: Scotch Gambit"
 ```
 
-You will be prompted to choose preferred openings and the bot will start listening for games on Lichess. Moves will be selected from the Lichess opening explorer when possible and otherwise generated by Stockfish 16.
+---
 
-### Web setup
+## 8. Your personal files
 
-If you prefer a small web UI instead of the command line prompts run:
+These files are created as you use the app. **Keep them when you update the program**, and don't share them unless you mean to:
 
-```bash
-python -m chess_trainer.ui
-```
+| File | Contents |
+|---|---|
+| `.env` | Your token and settings |
+| `opening_book.json` / `opening_book_deepened.json` | Your opening book |
+| `bot_strength.json` | The bot's rating |
+| `training_log.json` | Bot games and weak spots |
+| `my_games.json` | Imported Lichess games |
+| `lichess_db_cache.json` | Saved club moves |
+| `repertoire.json` | Your saved picks, colour and modes |
 
-Your browser will open `http://localhost:8000/` where you can pick your preferred openings and enter the username you wish to challenge. If you have no preference, you can leave the form blank (except for the Lichess ID). When you submit the form, the challenge URL from Lichess opens in a new tab so you can accept it. The game page is then opened automatically once Lichess starts the game.
+---
 
-## Files
+## 9. Troubleshooting
 
-- `chess_trainer/trainer.py` – main entry point that handles events and engine interaction.
-- `chess_trainer/bot_profile.py` – dataclass describing the bot's settings and default openings.
-- `chess_trainer/openings_explorer.py` – helper module that queries the opening explorer and filters moves by your preferences.
-- `chess_trainer/ui.py` – simple Flask server for configuring and challenging the bot.
-- `setup.sh` – locates/installs Stockfish, installs Python packages, and builds the frontend using npm.
+| Problem | Fix |
+|---|---|
+| "Virtual env not found" when launching | Do Step 1 of the setup. |
+| Error 400 / "not a bot account" | The bot account wasn't upgraded. Repeat Step 2 using the token itself (starting with `lip_`), not the token's name. |
+| The challenge never arrives | Check that `LICHESS_USERNAME` is your normal account, and that the black window is still open. |
+| The bot doesn't move | Check `STOCKFISH_PATH` in `.env`, and look for error lines in the black window. |
+| Chat symbols show as boxes | Set `COACH_EMOJI="off"` in `.env`. |
+| Prep Priorities is empty | Import your games on the Report page, then click **Add Move Data**. |
 
-Please leave me feedback or suggestions for future improvements, I would really appreciate it :)
+---
 
-Enjoy your training games! 
+## Credits
 
+Built on the original chess-training-bot project (see `LICENSE`). Uses [Stockfish](https://stockfishchess.org) (GPL, in `stockfish/`), [python-chess](https://python-chess.readthedocs.io), [berserk](https://github.com/lichess-org/berserk) and the Lichess API. Chess pieces: the Cburnett set by Colin M.L. Burnett (see `chess_trainer/static/pieces/README.txt`).
 
-## Future Work
-1. Allow white/black challenge instead of random side
-2. Fix db lookup and initial moves play
+For developers and AI assistants, see **CLAUDE.md** for how the code is organised.
