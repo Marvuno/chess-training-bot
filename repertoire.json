@@ -1,5 +1,16 @@
 {
- "lines": [],
+ "lines": [
+  {
+   "name": "Scotch Game",
+   "path": [
+    "e2e4",
+    "e7e5",
+    "g1f3",
+    "b8c6",
+    "d2d4"
+   ]
+  }
+ ],
  "recent": [
   {
    "name": null,
