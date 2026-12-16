@@ -37,11 +37,11 @@ except ImportError:  # pragma: no cover
 
 from opening_book.query_db import find_matching_nodes, get_node_by_path, route_probability
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BOOK_FILE = os.path.join(PROJECT_ROOT, "opening_book.json")
+from chess_trainer.config import data_path
+BOOK_FILE = data_path("opening_book.json", "OPENING_BOOK_FILE")
 EXPLORER_URL = "https://explorer.lichess.ovh/masters"
 # Which openings have already been deepened (so automatic runs don't repeat).
-DONE_FILE = os.path.join(PROJECT_ROOT, "opening_book_deepened.json")
+DONE_FILE = data_path("opening_book_deepened.json")
 
 
 def load_done() -> dict:

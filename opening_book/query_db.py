@@ -318,7 +318,8 @@ def get_opening_name_for_moves(trie_: dict, moves_: list[str]) -> Optional[str]:
 
 if __name__ == "__main__":
     # Testing to see all the variations of "Hyperaccelerated Dragon", "Italian Game", "Scandinavian" when current move is "e2e4"
-    book = load_trie("opening_book.json")
+    from chess_trainer.config import data_path
+    book = load_trie(data_path("opening_book.json"))
     candidates = candidate_moves_for_position(
         trie=book,
         targets=["Sicilian Defense: Hyperaccelerated Pterodactyl"], # "Hyperaccelerated Dragon", "Italian Game", "Scandinavian",
@@ -335,7 +336,7 @@ if __name__ == "__main__":
 
 
     # Query the local DB to see what opening we are currently in
-    with open("opening_book.json", encoding="utf-8") as f:
+    with open(data_path("opening_book.json"), encoding="utf-8") as f:
         trie = json.load(f)
 
     play = "e2e4 g7g6 g1f3 c7c5 d2d4 f8g7 c2c4"

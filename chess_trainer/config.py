@@ -1,0 +1,68 @@
+"""Shared paths and settings helpers.
+
+Everything personal lives in the ``data/`` folder at the project root (or in
+``DATA_DIR`` if set). Files from older versions that sit in the project root
+are moved into ``data/`` automatically the first time they are needed.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+from typing import Optional
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+try:  # read .env once, for every module that imports this one
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
+except ImportError:
+    pass
+
+DATA_DIR = os.getenv("DATA_DIR") or os.path.join(PROJECT_ROOT, "data")
+
+
+def data_path(name: str, env: Optional[str] = None) -> str:
+    """Path of a personal data file, e.g. data_path("training_log.json").
+
+    ``env`` names an optional variable that overrides the path. A file still in
+    the project root from an older version is moved into data/.
+    """
+    if env and os.getenv(env):
+        return os.getenv(env)
+    path = os.path.join(DATA_DIR, name)
+    if not os.path.exists(path):
+        old = os.path.join(PROJECT_ROOT, name)
+        if os.path.exists(old):
+            os.makedirs(DATA_DIR, exist_ok=True)
+            try:
+                shutil.move(old, path)
+                print(f"[data] moved {name} into data/")
+            except OSError as e:
+                print(f"[data] could not move {name} into data/ ({e}); using the old location")
+                return old
+    os.makedirs(DATA_DIR, exist_ok=True)
+    return path
+
+
+BUNDLED_STOCKFISH = os.path.join(PROJECT_ROOT, "stockfish", "stockfish-windows-x86-64-universal.exe")
+
+
+def stockfish_path() -> Optional[str]:
+    """STOCKFISH_PATH if set, else the Stockfish shipped in stockfish/ (Windows),
+    else one installed on the system."""
+    env_path = os.getenv("STOCKFISH_PATH")
+    if env_path:
+        if not os.path.isabs(env_path):
+            env_path = os.path.join(PROJECT_ROOT, env_path)
+        if os.path.isfile(env_path):
+            return env_path
+    if os.name == "nt" and os.path.isfile(BUNDLED_STOCKFISH):
+        return BUNDLED_STOCKFISH
+    for p in ("/usr/games/stockfish", "/usr/local/bin/stockfish", "/opt/homebrew/bin/stockfish"):
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return shutil.which("stockfish")
+
+
+def env_on(name: str, default: str = "on") -> bool:
+    return (os.getenv(name) or default).strip().lower() not in ("off", "0", "false", "no")

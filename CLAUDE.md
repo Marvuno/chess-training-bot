@@ -18,54 +18,73 @@ The tool is single-user. The bot only accepts challenges from `LICHESS_USERNAME`
 
 | Task | Command |
 |---|---|
-| Start the app (Windows) | `LAUNCH.bat` → runs `.venv\Scripts\python.exe -m chess_trainer.ui`, serves `http://localhost:8000` |
-| Start the app (other) | `python -m chess_trainer.ui` or `python app.py` |
+| Start the app (Windows) | `LAUNCH.bat` → runs `.venv\Scripts\python.exe -m chess_trainer`, serves `http://localhost:8000` |
+| Start the app (other) | `python -m chess_trainer` |
 | Deepen the book manually | `DEEPEN.bat "Scotch Game: Scotch Gambit"` (deepening is normally automatic) |
+| Tidy an old `.env` | `.venv\Scripts\python.exe scripts\tidy_env.py` (keeps values, drops defaults/obsolete keys, saves `.env.bak`) |
 | Tests | `python -m pytest -q tests` |
-| Rebuild the front end | `npm install` then `npm run build` → writes `chess_trainer/static/ui/dist/bundle.js` |
+| Rebuild the front end | `npm install` then `npm run build` → writes `chess_trainer/web/static/ui/dist/bundle.js` |
 
 **Requirements**
-- Python venv with `requirements.txt`.
-- A Stockfish binary (Windows build shipped in `stockfish/`; set `STOCKFISH_PATH`).
-- A Lichess token for an account already upgraded to BOT, with scopes `bot:play`, `challenge:write` and `board:play`.
+- Python venv with `requirements.txt` (direct dependencies only).
+- Stockfish: found automatically (`config.stockfish_path()`): `STOCKFISH_PATH` if set, else the Windows exe in `stockfish/`, else a system install.
+- A Lichess token for an account already upgraded to BOT, with scopes `bot:play`, `challenge:write` and `board:play`. The bot's account name is read from the token at start (`LICHESS_BOT_NAME` optional).
 
 **`bundle.js` is committed and must stay up to date.** The end user does not have npm. After any `.jsx` change, rebuild and ship the new bundle.
 
 ## Layout
 
 ```
-app.py                      Thin entry: imports chess_trainer.ui.app
 LAUNCH.bat / DEEPEN.bat     Windows launchers
-.env_example                All user settings (copy to .env)
+.env_example                Short settings template (required + common); advanced settings are in README
+requirements.txt            Direct Python dependencies
+data/                       ALL personal data (created by the app, git-ignored except data/opening_book.json)
+scripts/
+  build-frontend.js         npm run build / watch
+  tidy_env.py               One-off tidy of an existing .env
 stockfish/                  Bundled Stockfish (Windows exe + source/wiki)
-chess_trainer/
-  ui.py                     Flask app + all routes; owns PROFILE (BotProfile) and the single event listener
-  trainer.py                Lichess event loop, challenge handling, play_game() main loop, create_challenge()
-  bot_profile.py            BotProfile dataclass: chosen openings, colour, modes; book-move selection hooks
-  game_line.py              Picks the opening line for each game and announces it in chat
-  strength.py               Self-calibrating bot rating (bot_strength.json) → Stockfish settings
-  coach.py                  Chat coach: move judgement, opening checks, --best / --help commands
-  analysis_stats.py         Lichess-style accuracy, win%, judgments, phases, Elo expected/performance
-  training_log.py           training_log.json: bot game records, weak spots, report builder
-  line_drill.py             Line Trainer backend: expected/accepted moves, opponent replies, arrows, prep priorities
-  club_db.py                Lichess player-database explorer (club-level moves), cached
-  opening_index.py          Opening index: Top 100 specific lines for Browse, and search by words or moves
-  repertoire_store.py       repertoire.json: saved picks, recently drilled lines, Setup choices
-  lichess_import.py         Imports the user's own Lichess games (vs humans) and analyses them
-  book_deepening.py         Background queue that deepens chosen openings via the explorer API
-  templates/                Jinja pages: index (setup), drill (Line Trainer), report, games, shared _style/_report_macros
-  static/ui/src/            React sources: SetupBody.jsx (setup page), DrillBody.jsx (Line Trainer), index.jsx (mounts)
-  static/ui/dist/bundle.js  Built React bundle (committed)
-  static/pieces/            Cburnett SVG pieces (licence in README.txt there)
-opening_book/
+tests/                      pytest tests for profile, openings, trie queries
+opening_book/               The opening-book library (independent of the web app)
   lichess_openings_explorer.py  Loads/holds the live local book (_LOCAL_BOOK); book move choice; BOOK_MAX_PLY
   query_db.py               Trie helpers: load_trie, normalize_castling, route_probability, choose_book_move
-  deepen.py                 Targeted deepening along an opening's path; merges into opening_book.json
+  deepen.py                 Targeted deepening along an opening's path; merges into data/opening_book.json
   crawler.py                Original book crawler (masters explorer)
-tests/                      pytest tests for profile, openings, trie queries
+chess_trainer/
+  __main__.py               Entry point: python -m chess_trainer → web.ui.run_server()
+  __init__.py               Imports config first, so .env is loaded before any module reads settings
+  config.py                 PROJECT_ROOT, DATA_DIR, data_path() (with migration from the old root location),
+                            stockfish_path(), env_on()
+  bot/                      Playing on Lichess
+    trainer.py              Event loop, challenge handling, play_game() main loop, create_challenge(), OUR_NAME
+    bot_profile.py          BotProfile dataclass: chosen openings, colour, modes; book-move selection hooks
+    game_line.py            Picks the opening line for each game and announces it in chat
+    strength.py             Self-calibrating bot rating (data/bot_strength.json) → Stockfish settings
+    coach.py                In-game chat coach: move judgement, opening checks, --best / --help
+  training/                 Learning your repertoire
+    line_drill.py           Line Trainer backend: expected/accepted moves, opponent replies, arrows, prep priorities
+    training_log.py         data/training_log.json: bot game records, weak spots, report builder
+    repertoire_store.py     data/repertoire.json: saved picks, recently drilled lines, Setup choices
+    opening_index.py        Top 100 specific lines for Browse, and search by words or moves
+  review/                   Analysing your games
+    analysis_stats.py       Lichess-style accuracy, win%, judgments, phases, Elo expected/performance
+    lichess_import.py       Imports your own Lichess games (vs humans) into data/my_games.json
+    game_review.py          Game Review: key moments via Stockfish (data/game_reviews.json)
+    llm_coach.py            Gemini coach: rewrites Game Review facts into coaching text, answers "Ask the Coach"
+  openings/                 Online opening data
+    book_deepening.py       Background queue that deepens chosen openings via the explorer API
+    club_db.py              Lichess player-database explorer (club-level moves), cached in data/
+  web/                      The browser app
+    ui.py                   Flask app + all routes; owns PROFILE (BotProfile) and the single event listener
+    templates/              Jinja pages: index (setup), drill, report, games, review, review_list, shared _style/_report_macros
+    static/ui/src/          React: SetupBody.jsx, DrillBody.jsx, ReviewBody.jsx, index.jsx (mounts)
+    static/ui/dist/         Built bundle.js (committed)
+    static/pieces/          Cburnett SVG pieces (licence in README.txt there)
+    static/favicon.ico      Browser-tab icon
 ```
 
-## Pages and routes (`chess_trainer/ui.py`)
+Import convention: `from chess_trainer.<group> import <module>` (e.g. `from chess_trainer.bot import coach`). New data files must go through `config.data_path("name.json", "OPTIONAL_ENV_OVERRIDE")`.
+
+## Pages and routes (`chess_trainer/web/ui.py`)
 
 | Route | Purpose |
 |---|---|
@@ -80,6 +99,11 @@ tests/                      pytest tests for profile, openings, trie queries
 | `GET /report` | **Opening report card.** Covers your Lichess games vs humans (White/Black filter via `mg_side`) and your games vs the bot, plus weak spots and recent bot games. |
 | `GET /report/games` | Imported Lichess games table (filters, 100 per page) |
 | `POST /report/delete-bot-game` | Delete a bot game record (imported games cannot be deleted) |
+| `GET /review` | Game Review list: bot games and imported Lichess games, with search and source filter |
+| `GET /review/<id>` | Game Review page for one game (React `ReviewBody.jsx`) |
+| `GET/POST /api/review/<id>` | GET: status or saved review. POST (`{force}`): start the analysis in a background thread |
+| `POST /api/review/<id>/coach` | Re-run only the LLM coach for a saved review |
+| `POST /api/review/<id>/ask` | `{ply, question}`: Stockfish checks the moves named in the question, then the LLM answers (engine facts only without a key) |
 | `POST /import` | Start importing the user's Lichess games in the background |
 
 ## Core behaviour
@@ -137,7 +161,8 @@ tests/                      pytest tests for profile, openings, trie queries
   - `--best`: top 3 moves with reasons
   - `--help`
 - **Reasons are rule-based**, not from a language model: material won, captures, checks, saving attacked pieces, threats, development, centre control and book share.
-- `COACH=off` disables chat posting. Stats are still recorded.
+- **Turning it off:** the Setup page's **In-Game Coach** box (`BotProfile.coach`, saved in `repertoire.json`) or `COACH=off` in `.env` stops the mistake and opening messages. Move analysis still runs (the engine starts whenever `COACH_LEVEL` isn't off), so accuracy, mistakes and weak spots are always recorded. `--best` / `--help` still answer when asked, and the trainer's own messages (opening announcement, book-ended notice) are unaffected.
+- **Emoji:** on by default (`COACH_EMOJI`, advanced; set off only if symbols show as boxes).
 
 ### Line Trainer (`line_drill.py`, `DrillBody.jsx`)
 - **Setup:** pick an opening (weak openings are pinned first), a side, and a depth (move 6/8/10/12).
@@ -152,12 +177,39 @@ tests/                      pytest tests for profile, openings, trie queries
 - **Tools:** Hint, Show Move, move sounds (WebAudio), board coordinates, legal-move dots, and a final eval at the end.
 - **Prep Priorities:** ranks the user's lines by points lost in imported games. Matching is by position, so transpositions count. Each row has **Drill This** (starts at the end of that line). **Add Move Data** imports moves for older games.
 
+### Game Review (`game_review.py`, `ReviewBody.jsx`)
+- **Game source:** the full game (moves, clocks, players) is fetched from Lichess `game/export/{id}`, one request per game. If Lichess can't be reached, the review falls back to the locally stored moves (only the first 30 half-moves for imported games; none for bot games) and is marked partial.
+- **Sweep:** every position is analysed for `REVIEW_SWEEP_TIME` (0.08s), with the two best moves on the user's turns. Evals become the user's winning chances (Lichess win% formula). A game takes about 10–20s.
+- **Key moments** (at most 10):
+  - `blunder` / `mistake`: the user's move dropped their winning chances by 30 / 20+ points.
+  - `missed_win` tag: the user was at 75%+ and fell to 60% or below.
+  - `missed_punish` tag: the opponent had just erred (+20) and the user's reply gave back 15+.
+  - `only_move`: the second-best move was 20+ points worse. Kept as "Found" when the user played it. Plain recaptures are skipped.
+  - `opponent_error`: the opponent's move gained the user 25+ points.
+  - `turning_point` tag: the biggest single swing of the game.
+- **Explanation:** each moment gets a deeper look (`REVIEW_DEEP_TIME`, 0.8s): the top 3 moves with lines and reasons, and the line after the played move. Text comes from rule-based facts reused from `coach.py` (`explain_move`, `describe_threat`, `move_label`), plus clock data when the user was low on time. Each moment has a "How to Think" tip.
+- **LLM coach** (`llm_coach.py`, Google Gemini via REST):
+  - **Facts first:** Stockfish and the rule-based facts decide everything. The LLM only rewrites them into coaching text.
+  - **Prompt content:** each moment's facts plus `position_features()`: material, king safety and pawn shield, open files, passed/isolated/doubled pawns, activity, and undefended pieces.
+  - **Output:** one request per game returns JSON with a game `lesson`, and per moment `coach`, `plan` ("Direction") and `think` ("How to Think").
+  - **Move check:** every piece move or capture in the LLM text must appear in the game or the engine lines. Otherwise that moment falls back to the rule-based text, and the rejected plies are recorded.
+  - **Sentence case:** coach prose (summary, moment text, Ask the Coach answers) is kept as normal sentences on purpose. This is the one exception to the Title Case UI rule. `title_case()` exists but isn't applied to it.
+  - **Model choice:** `GEMINI_MODEL` (default `gemini-flash-latest`) is the main model; `GEMINI_LITE_MODEL` (default `gemini-flash-lite-latest`) is the backup. On a 404 the newest `gemini-X.Y-flash` / `gemini-X.Y-flash-lite` from the model list is used.
+  - **Busy and limits:** a busy reply (500/502/503/504) is retried after 2s and 6s. If the main model is still busy or over its daily limit (429), the call moves to Flash-Lite, which has a far larger free allowance (about 500 vs 20 requests a day at the time of writing).
+  - **Ask the Coach** uses Flash-Lite first; game reviews use the main model first.
+  - **Errors:** when both models fail, or the key is rejected, the error is stored as `llm_error` and shown on the page with a Retry button. The model that answered is saved in `llm.model`.
+  - **Storage:** coach results are saved inside the review (`llm`).
+  - **Ask the Coach:** works on the position on the board. Moves named in the question are parsed as SAN and analysed with `root_moves`. "What goes wrong" is only given when the move is 10+ points worse than best.
+- **Board:** a chess.com-style eval bar sits beside the board. White's share is shown from White's side and follows the board's orientation. The label is the eval from White's view; `evals` are stored from White's view (`evals_pov: "white"`), and older reviews (your view) are converted in `whiteEval()`. Arrows: green for best, red for your move, blue for theirs. Move sounds (WebAudio, the same synthesised set as the Line Trainer) play when stepping forward through the game or a line, never when going back. A "Move Sounds" toggle is remembered in localStorage (`reviewSound`).
+- **Storage:** results are saved in `game_reviews.json` (keyed by game id, with `REVIEW_VERSION`), so a game is analysed once. "Re-Analyse" forces a new run.
+- **Links:** Setup page ("Game Review"), and a "Review" link next to "View" in the report's recent games and in the imported games table.
+
 ### Weak spots (`training_log.py`)
 - A weak spot is a position plus side, with the moves expected there.
 - It is created by misses in bot games, in the Line Trainer, and (if `IMPORT_WEAK_SPOTS=on`) in imported games.
 - A spot is **mastered** after `WEAK_SPOT_MASTERED` (3) correct visits in a row. Mastered spots are no longer counted.
 
-### Report card (`templates/report.html`)
+### Report card (`web/templates/report.html`)
 - **Your Lichess games (vs humans)**, per opening:
 
   | Column | Meaning |
@@ -196,64 +248,61 @@ tests/                      pytest tests for profile, openings, trie queries
 
 ## User data files (never overwrite, delete or ship)
 
-All of these live in the project root, are created at runtime, and are personal:
+All personal data lives in **`data/`** (`config.DATA_DIR`, overridable with `DATA_DIR`). It is created at runtime. Files left in the project root by older versions are moved into `data/` the first time `data_path()` asks for them.
 
-| File | Contents |
+| File (in `data/`) | Contents |
 |---|---|
-| `.env` | Token and settings |
-| `opening_book.json` | The (possibly deepened) opening book |
+| `opening_book.json` | The (possibly deepened) opening book (the only data file tracked in git) |
 | `opening_book_deepened.json` | Which openings have already been deepened |
 | `bot_strength.json` | Bot rating and rating history |
 | `training_log.json` | Bot game records and weak spots |
 | `my_games.json` | Imported Lichess games and analysis |
 | `lichess_db_cache.json` | Club-database explorer cache |
 | `repertoire.json` | Saved picks, recently drilled lines, colour and modes |
+| `game_reviews.json` | Saved Game Reviews |
+
+`.env` (token, keys, settings) is also personal and lives in the project root.
 
 When distributing an update, ship everything **except**:
 - `.venv`, `node_modules`, `.git`, `__pycache__`
-- `.env`
-- the JSON files above
+- `.env`, `.env.bak`
+- `data/`
 
-The user replaces the project folder with the new files, so anything shipped overwrites theirs.
+The user copies the new files over the project folder, so anything shipped overwrites theirs. Copying never deletes, so removed or moved code files linger until the user mirrors `chess_trainer/` (see README, "Updating").
 
 ## Settings (`.env`)
 
-See `.env_example` for the full annotated list. The key ones:
+`.env_example` holds only the required and common settings. Every other setting has a built-in default and is documented in README ("Advanced Settings"). `scripts/tidy_env.py` rewrites an old `.env` in the new layout.
 
-| Variable | Default |
-|---|---|
-| `LICHESS_BOT_TOKEN` | Required |
-| `LICHESS_BOT_NAME` | Required |
-| `STOCKFISH_PATH` | Required |
-| `LICHESS_USERNAME` | Required |
-| `CLOCK_MINUTES` / `CLOCK_INCREMENT` | 45 / 30 |
-| `COACH` | on |
-| `COACH_LEVEL` | mistake |
-| `COACH_EMOJI` | on (off if symbols show as boxes) |
-| `BOOK_MAX_PLY` | 24 |
-| `BOOK_VARIETY` | 0.5 |
-| `BOOK_MIN_SHARE` | 0.03 |
-| `DRILL_MOVES` | 12 |
-| `SIDELINE_CHANCE` | 0.12 |
-| `DRILL_SIDELINE_CHANCE` | 0.25 (Line Trainer) |
-| `WEAK_SPOT_STEER` | 0.75 (bot games) |
-| `DRILL_WEAK_SPOT_STEER` | 0.30 (Line Trainer) |
-| `WEAK_SPOT_MASTERED` | 3 |
-| `AUTO_DEEPEN` | on |
-| `AUTO_DEEPEN_MAX_REQUESTS` | 300 |
-| `IMPORT_PERF` | blitz,rapid,classical |
-| `IMPORT_MAX` | 0 |
-| `IMPORT_WORKERS` | 3 |
-| `IMPORT_ANALYSIS_TIME` | 0.05 (Stockfish seconds per position, only for imported games Lichess hasn't analysed) |
-| `IMPORT_WEAK_SPOTS` | on |
-| `LICHESS_DB_RATINGS` | 1800,2000,2200 |
-| `LICHESS_DB_SPEEDS` | blitz,rapid |
+| Variable | Default | Where |
+|---|---|---|
+| `LICHESS_BOT_TOKEN` | Required | bot, explorer, imports |
+| `LICHESS_USERNAME` | Required | the only account the bot plays |
+| `GEMINI_API_KEY` | Empty = AI coach off | review/llm_coach |
+| `CLOCK_MINUTES` / `CLOCK_INCREMENT` | 45 / 30 | bot challenges |
+| `COACH_LEVEL` | mistake (inaccuracy / mistake / blunder / off) | bot/coach |
+| `IMPORT_PERF` | blitz,rapid,classical | review/lichess_import |
+| `LICHESS_DB_RATINGS` | 1800,2000,2200 | openings/club_db |
+| **Advanced** | | |
+| `STOCKFISH_PATH` | auto (`config.stockfish_path()`) | all engines |
+| `LICHESS_BOT_NAME` | read from the token | bot/trainer |
+| `COACH` | on (off = no coach chat in any game; per-game switch is the Setup page's In-Game Coach box) | bot/coach |
+| `COACH_EMOJI` | on (off if symbols show as boxes) | bot/coach |
+| `COACH_TIME` / `COACH_BEST_TIME` | 0.3 / 1.0 s | bot/coach |
+| `BOOK_MAX_PLY` / `BOOK_VARIETY` / `BOOK_MIN_SHARE` | 24 / 0.5 / 0.03 | opening_book |
+| `DRILL_MOVES` | 12 | bot Drill mode |
+| `SIDELINE_CHANCE` | 0.12 | bot Sideline mode |
+| `WEAK_SPOT_STEER` / `WEAK_SPOT_MASTERED` | 0.75 / 3 | bot games, weak spots |
+| `DRILL_WEAK_SPOT_STEER` / `DRILL_SIDELINE_CHANCE` | 0.30 / 0.25 | Line Trainer |
+| `AUTO_DEEPEN` / `AUTO_DEEPEN_MAX_REQUESTS` | on / 300 | openings/book_deepening |
+| `IMPORT_MAX` / `IMPORT_WORKERS` / `IMPORT_ANALYSIS_TIME` / `IMPORT_WEAK_SPOTS` | 0 / 3 / 0.05 / on | review/lichess_import |
+| `LICHESS_DB_SPEEDS` | blitz,rapid | openings/club_db |
+| `REVIEW_SWEEP_TIME` / `REVIEW_DEEP_TIME` | 0.08 / 0.8 s | review/game_review |
+| `GEMINI_MODEL` / `GEMINI_LITE_MODEL` / `COACH_LLM` | gemini-flash-latest / gemini-flash-lite-latest / on | review/llm_coach |
+| `EXPLORER_TOKEN` | the bot token | explorer calls |
+| `DATA_DIR` and file overrides (`TRAINING_LOG_FILE`, `MY_GAMES_FILE`, `BOT_STRENGTH_FILE`, `LICHESS_DB_CACHE`, `REPERTOIRE_FILE`, `REVIEW_FILE`, `OPENING_BOOK_FILE`) | `data/…` | config.data_path |
 
-Defaults that are built into the code but not listed in `.env_example`:
-- `COACH_TIME` (0.3)
-- `COACH_BEST_TIME` (1.0)
-- `EXPLORER_TOKEN` (falls back to the bot token)
-- file-path overrides such as `TRAINING_LOG_FILE`, `MY_GAMES_FILE`, `BOT_STRENGTH_FILE`, `LICHESS_DB_CACHE`, `REPERTOIRE_FILE`
+When adding a setting: give it a default in code, add it to this table and README's Advanced Settings, and to `ADVANCED` in `scripts/tidy_env.py`. Only add it to `.env_example` if most users will want to change it.
 
 ## Conventions to keep
 

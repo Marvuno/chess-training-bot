@@ -39,13 +39,14 @@ except Exception:  # pragma: no cover - optional dependency
 
 # Use an absolute import so this module works when executed directly or as part
 # of the ``chess_trainer`` package.
-from chess_trainer.bot_profile import BotProfile
+from chess_trainer.bot.bot_profile import BotProfile
 
 load_dotenv()  # read .env for API token if present
 API_TOKEN = os.getenv("LICHESS_BOT_TOKEN")
 lichess_explorer_url = "https://explorer.lichess.ovh/masters"
 
-LOCAL_BOOK_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "opening_book.json")
+from chess_trainer.config import data_path
+LOCAL_BOOK_PATH = data_path("opening_book.json", "OPENING_BOOK_FILE")
 if local_db is not None and os.path.exists(LOCAL_BOOK_PATH):
     try:
         _LOCAL_BOOK = local_db.load_trie(LOCAL_BOOK_PATH)
@@ -149,7 +150,7 @@ def weak_spot_move(board, bot_profile: BotProfile):
     heads for it (with probability WEAK_STEER). Spots missed more often are
     favoured."""
     try:
-        from chess_trainer import training_log
+        from chess_trainer.training import training_log
     except Exception:
         return None
     if random.random() >= WEAK_STEER:

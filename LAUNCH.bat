@@ -5,5 +5,5 @@ if not exist ".venv\Scripts\python.exe" (
   pause
   exit /b 1
 )
-".venv\Scripts\python.exe" -m chess_trainer.ui
+".venv\Scripts\python.exe" -m chess_trainer
 pause

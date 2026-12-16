@@ -38,18 +38,16 @@ python -m venv .venv
    The reply `{"ok":true}` means it worked.
 
 ### Step 3: Fill in your settings
-Copy `.env_example` to a new file named `.env` in the same folder and open it in Notepad. Set these four lines:
+Copy `.env_example` to a new file named `.env` in the same folder and open it in Notepad. Fill in the two required lines:
 ```
-LICHESS_BOT_TOKEN="lip_..."                 # the token from Step 2
-LICHESS_BOT_NAME="YourBotAccountName"       # the bot account's username
-STOCKFISH_PATH="stockfish/stockfish-windows-x86-64-universal.exe"
-LICHESS_USERNAME="YourLichessName"          # YOUR normal account; the bot only plays you
+LICHESS_BOT_TOKEN="lip_..."          # the token from Step 2
+LICHESS_USERNAME="YourLichessName"   # YOUR normal account; the bot only plays you
 ```
-Everything else in `.env` is optional and explained in the file.
+Optionally add a free `GEMINI_API_KEY` for the AI coach (see Game Review). Everything else is optional and explained in the file. Stockfish and the bot's account name are found automatically.
 
 ### Step 4: Get the opening book
-The bot plays openings from a local file, `opening_book.json`.
-- **If someone gave you one,** put it in the project folder.
+The bot plays openings from a local file, `data/opening_book.json`.
+- **If someone gave you one,** put it in the `data` folder (create the folder if needed).
 - **Otherwise, build a starter book** (takes several minutes and needs internet):
   ```
   .venv\Scripts\python.exe -m opening_book.crawler
@@ -82,6 +80,7 @@ Tick one or more lines. Hover over a line to see it on the board. **If you tick 
 
 ### Choose your colour and training modes
 - **You play as:** White, Black or Random. The bot keeps this colour even when you press Rematch on Lichess: it declines the swapped rematch and sends a new challenge with the right colours, so just accept that one.
+- **In-Game Coach** (on by default): the coach posts your mistakes and opening slips in the game chat. Untick it for a quiet game; your stats are still recorded.
 - **Drill Mode:** opening only. The game stops at move 12 with a summary and doesn't change the bot's rating.
 - **Main Line Only:** the bot always plays the most popular master move. Same line every game, which is good for first learning a line.
 - **Sideline Mode:** now and then (at most once a game) the bot plays an unusual but reasonable move inside your opening, the kind club players actually play. Find the best answer.
@@ -96,7 +95,7 @@ Click **Start Challenge**. A challenge appears on Lichess (in your normal accoun
 - Time control is 45+30 by default (`CLOCK_MINUTES` / `CLOCK_INCREMENT` in `.env`). Games are unrated.
 
 ### Bot strength
-You don't set the strength. The bot has its own rating that moves after every game: it goes up when you win and down when you lose, so it settles at your level. To stop the coach from chatting, set `COACH="off"` in `.env`. Your stats are still recorded.
+You don't set the strength. The bot has its own rating that moves after every game: it goes up when you win and down when you lose, so it settles at your level. To play without the coach's chat messages, untick **In-Game Coach** on the Setup page. Your stats are still recorded.
 
 ---
 
@@ -121,13 +120,32 @@ Mistakes you make here become **weak spots**, just like in bot games.
 
 ---
 
-## 5. Weak spots
+## 5. Game Review (find the turning points)
+
+Click **Game Review** on the Setup page, or go to http://localhost:8000/review. Pick any bot game or imported Lichess game, or click **Review** next to a game on the Report Card.
+
+The app downloads the full game from Lichess and checks every move with Stockfish (10–20 seconds). You then get:
+- **A winning-chances graph** for the whole game, with the key moments marked. Click anywhere on it to jump there.
+- **Key Moments:** your blunders and mistakes, missed wins, moments where your opponent erred and you didn't punish it, and "only moves" you found. The biggest swing is marked as the **Turning Point**.
+- **For each moment:** what went wrong, the better move and why, and a **How to Think** tip for next time.
+- **Show Best Line / Show What Happens After Your Move:** step through either line on the board.
+
+**AI coach (optional, free).** Create a free key at https://aistudio.google.com (Get API Key) and put it in `.env` as `GEMINI_API_KEY="..."`. Then each review also gets:
+- **a Coach's Summary** of the game's main lesson;
+- for each moment, a plain-English explanation, a **Direction** (the plan to follow) and a **How to Think** question;
+- **Ask the Coach:** type a question about the position on the board, e.g. "Why not Nf5?". Stockfish checks the moves you name first, then the coach explains.
+
+Stockfish decides every move and evaluation; the AI only explains them. Any explanation that mentions a move Stockfish didn't show is hidden, and the engine explanation is shown instead. Without a key, everything works with the engine explanations only.
+
+The board shows arrows: green for the best move, red for your move, blue for theirs. Moves make a sound as you step forward (turn it off with **Move Sounds**), and an eval bar beside the board shows who is better. Use the ← → keys to step through the game. Each review is saved, so opening it again is instant.
+
+## 6. Weak spots
 
 Whenever you play the wrong move in a book position (in a bot game, in the Line Trainer, or in your imported Lichess games), that position becomes a **weak spot**. The bot and the Line Trainer then steer you back into those positions. After you get a weak spot right **3 times in a row**, it counts as mastered.
 
 ---
 
-## 6. Report card
+## 7. Report card
 
 Click **Opening Report Card** on the Setup page, or go to http://localhost:8000/report.
 
@@ -149,7 +167,7 @@ Click **Opening Report Card** on the Setup page, or go to http://localhost:8000/
 
 ---
 
-## 7. How the opening book grows
+## 8. How the opening book grows
 
 When you train an opening, the app automatically downloads deeper moves for it from the Lichess masters database in the background, once per opening (up to move 12 by default). After that, everything runs from your local file. Club moves are fetched only when needed and are cached.
 
@@ -160,37 +178,75 @@ DEEPEN.bat "Scotch Game: Scotch Gambit"
 
 ---
 
-## 8. Your personal files
+## 9. Your personal files
 
-These files are created as you use the app. **Keep them when you update the program**, and don't share them unless you mean to:
+Everything personal is kept in the **`data` folder**, plus your `.env` settings file. **Keep them when you update the program**, and don't share them unless you mean to. (If you used an older version, these files are moved into `data` automatically the first time you start the app.)
 
 | File | Contents |
 |---|---|
-| `.env` | Your token and settings |
-| `opening_book.json` / `opening_book_deepened.json` | Your opening book |
-| `bot_strength.json` | The bot's rating |
-| `training_log.json` | Bot games and weak spots |
-| `my_games.json` | Imported Lichess games |
-| `lichess_db_cache.json` | Saved club moves |
-| `repertoire.json` | Your saved picks, colour and modes |
+| `.env` | Your token, keys and settings |
+| `data/opening_book.json`, `data/opening_book_deepened.json` | Your opening book |
+| `data/bot_strength.json` | The bot's rating |
+| `data/training_log.json` | Bot games and weak spots |
+| `data/my_games.json` | Imported Lichess games |
+| `data/lichess_db_cache.json` | Saved club moves |
+| `data/repertoire.json` | Your saved picks, colour and modes |
+| `data/game_reviews.json` | Your saved game reviews |
+
+### Updating to a new version
+Close the app, then in PowerShell (change the two paths if yours differ):
+```powershell
+$new = "$HOME\Downloads\chess-training-bot-full.zip"; $dst = "C:\path\to\chess-training-bot"
+$t = "$env:TEMP\ctb"; Remove-Item $t -Recurse -Force -EA 0; Expand-Archive $new $t
+robocopy "$t\chess-training-bot\chess_trainer" "$dst\chess_trainer" /MIR
+robocopy "$t\chess-training-bot" $dst /E /XD chess_trainer
+```
+The first line makes the program folder an exact copy (old files removed); the second copies everything else without deleting anything, so `.env`, `.venv` and `data` are untouched.
+
+### Advanced settings
+Add any of these to `.env` only if you want to change the default.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `STOCKFISH_PATH` | Found automatically | Path to a different Stockfish |
+| `LICHESS_BOT_NAME` | Read from your token | The bot account's name |
+| `COACH` | on | `off` = never post coach messages (the Setup page's In-Game Coach box does this per game) |
+| `COACH_EMOJI` | on | `off` if symbols show as boxes in the Lichess chat |
+| `DRILL_MOVES` | 12 | Drill Mode ends the game at this move |
+| `SIDELINE_CHANCE` | 0.12 | Bot games: chance per book move of a sideline (Sideline Mode) |
+| `DRILL_SIDELINE_CHANCE` | 0.25 | Line Trainer: same, per opponent move |
+| `WEAK_SPOT_STEER` | 0.75 | Bot games: how often the bot steers to your weak spots |
+| `DRILL_WEAK_SPOT_STEER` | 0.30 | Line Trainer: same |
+| `WEAK_SPOT_MASTERED` | 3 | Correct answers in a row to master a weak spot |
+| `BOOK_MAX_PLY` | 24 | How many half-moves the bot plays from the book |
+| `BOOK_VARIETY` | 0.5 | 0 = master frequencies, 1 = all book moves equally likely |
+| `AUTO_DEEPEN` | on | Extend the openings you train automatically |
+| `IMPORT_MAX` | 0 | How many games to import (0 = all) |
+| `IMPORT_WORKERS` / `IMPORT_ANALYSIS_TIME` | 3 / 0.05 | Speed vs accuracy of analysing imported games |
+| `LICHESS_DB_SPEEDS` | blitz,rapid | Club moves: which game speeds |
+| `REVIEW_SWEEP_TIME` / `REVIEW_DEEP_TIME` | 0.08 / 0.8 | Game Review: Stockfish seconds per position / per key moment |
+| `GEMINI_MODEL` / `GEMINI_LITE_MODEL` | gemini-flash-latest / gemini-flash-lite-latest | AI coach models |
+| `COACH_LLM` | on | `off` = no AI coach even with a key |
+
+**Tidy an old `.env`:** run `.venv\Scripts\python.exe scripts\tidy_env.py` once. It keeps your values, removes settings that are just the default or no longer used, and saves your old file as `.env.bak`.
 
 ---
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Problem | Fix |
 |---|---|
 | "Virtual env not found" when launching | Do Step 1 of the setup. |
 | Error 400 / "not a bot account" | The bot account wasn't upgraded. Repeat Step 2 using the token itself (starting with `lip_`), not the token's name. |
 | The challenge never arrives | Check that `LICHESS_USERNAME` is your normal account, and that the black window is still open. |
-| The bot doesn't move | Check `STOCKFISH_PATH` in `.env`, and look for error lines in the black window. |
-| Chat symbols show as boxes | Set `COACH_EMOJI="off"` in `.env`. |
+| The bot doesn't move | Look for error lines in the black window. If Stockfish isn't found, set `STOCKFISH_PATH` in `.env`. |
+| Chat symbols show as boxes | Add `COACH_EMOJI="off"` to `.env`. |
 | Prep Priorities is empty | Import your games on the Report page, then click **Add Move Data**. |
 
 ---
 
 ## Credits
 
-Built on the original chess-training-bot project (see `LICENSE`). Uses [Stockfish](https://stockfishchess.org) (GPL, in `stockfish/`), [python-chess](https://python-chess.readthedocs.io), [berserk](https://github.com/lichess-org/berserk) and the Lichess API. Chess pieces: the Cburnett set by Colin M.L. Burnett (see `chess_trainer/static/pieces/README.txt`).
+Built on the original chess-training-bot project (see `LICENSE`). Uses [Stockfish](https://stockfishchess.org) (GPL, in `stockfish/`), [python-chess](https://python-chess.readthedocs.io), [berserk](https://github.com/lichess-org/berserk) and the Lichess API. Chess pieces: the Cburnett set by Colin M.L. Burnett (see `chess_trainer/web/static/pieces/README.txt`).
 
 For developers and AI assistants, see **CLAUDE.md** for how the code is organised.

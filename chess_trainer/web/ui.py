@@ -1,0 +1,543 @@
+from __future__ import annotations
+
+import threading
+import webbrowser
+from typing import List, Optional
+import sys
+import os
+
+# When executed directly (``python chess_trainer/web/ui.py``) we need the project
+# root on ``sys.path`` so absolute imports work.
+if __package__ is None or __package__ == "":
+    sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+from flask import Flask, request, render_template, jsonify
+import requests
+import html
+
+# Helper to load and walk the trie
+from opening_book.crawler import OPENING_BOOK_FILE
+import json
+
+# When this module is run directly ``__package__`` will be ``None`` and relative
+# imports will fail.  Using absolute imports keeps things working in that
+# scenario as well as when the package is imported.
+from chess_trainer.bot.trainer import (
+    API_TOKEN,
+    handle_events,
+    resume_ongoing_games,
+    OUR_NAME,
+    STOCKFISH_PATH,
+    stockfish_version,
+    create_challenge,
+)
+from chess_trainer.bot.bot_profile import BotProfile, white_openings, black_openings
+from chess_trainer.bot.strength import current_rating
+from chess_trainer.training import repertoire_store
+
+app = Flask(__name__)
+# Pre-fill "Your Lichess username" from .env (LICHESS_USERNAME) so you don't
+# have to retype it every launch. Still editable in the form.
+PROFILE = BotProfile(
+    allowed_username=(os.getenv("LICHESS_USERNAME") or "").strip() or None
+)
+EVENT_THREAD: Optional[threading.Thread] = None
+STOP_EVENT: Optional[threading.Event] = None
+_STARTUP_RESUME_STARTED = False
+
+
+_LISTENER_LOCK = threading.Lock()
+
+
+def ensure_listener() -> None:
+    """Start the single Lichess event listener if it isn't running already.
+
+    Before, every Start Challenge opened ANOTHER permanent event stream (the old
+    one kept its connection until the next event arrived), so several streams
+    piled up on one token and Lichess answered "too many requests". The
+    listener reads PROFILE live, so new settings apply without restarting it.
+    It also resumes any game already in progress when it starts."""
+    global EVENT_THREAD, STOP_EVENT
+    if not API_TOKEN:
+        return
+    with _LISTENER_LOCK:
+        if EVENT_THREAD is not None and EVENT_THREAD.is_alive():
+            return
+        STOP_EVENT = threading.Event()
+        EVENT_THREAD = threading.Thread(target=handle_events, args=(PROFILE, None, STOP_EVENT),
+                                        name="lichess-events", daemon=True)
+        EVENT_THREAD.start()
+
+
+def start_startup_resume() -> None:
+    """On process start, reconnect to any game already in progress on Lichess.
+
+    Runs in a daemon thread so it never holds up the web server. It only
+    resumes games that already exist; listening for *new* challenges still
+    begins when the user submits the setup form.
+    """
+    global _STARTUP_RESUME_STARTED
+    if _STARTUP_RESUME_STARTED or not API_TOKEN:
+        return
+    _STARTUP_RESUME_STARTED = True
+    threading.Thread(
+        target=lambda: resume_ongoing_games(PROFILE),
+        name="startup-resume",
+        daemon=True,
+    ).start()
+
+def setup_status() -> dict:
+    """Report which local prerequisites are actually present.
+
+    Drives the badges in the masthead so they reflect the truth instead of
+    being hardcoded: the opening-book database is only "there" if the JSON
+    file exists and is non-empty, and Stockfish is only "there" if a binary
+    was found on this machine.
+    """
+    try:
+        book_available = (
+            os.path.isfile(OPENING_BOOK_FILE) and os.path.getsize(OPENING_BOOK_FILE) > 0
+        )
+    except OSError:
+        book_available = False
+
+    engine_available = bool(STOCKFISH_PATH)
+    version = stockfish_version() if engine_available else None
+
+    return {
+        "book_available": book_available,
+        "book_label": "Masters Database"
+        + (" \u00b7 Deepening\u2026" if DEEPEN_STATE["running"] else ""),
+        "engine_available": engine_available,
+        "engine_label": (f"Stockfish {version}" if version else "Stockfish")
+        + f" \u00b7 Bot Rating {current_rating()}",
+    }
+
+
+def build_options(name_list: List[str], field: str, selected: Optional[List[str]] = None) -> str:
+    out = []
+    selected_set = set(selected or [])
+    for opening in name_list:
+        value = html.escape(opening, quote=True)
+        label = html.escape(opening)
+        checked = " checked" if opening in selected_set else ""
+        out.append(
+            f"<label><input type='checkbox' name='{field}' value='{value}'{checked}> {label}</label><br>"
+        )
+    return "\n".join(out)
+
+def load_trie():
+    """The live (already loaded, castling-normalised, possibly deepened) book."""
+    from opening_book import lichess_openings_explorer as book_mod
+    if book_mod._LOCAL_BOOK is not None:
+        return book_mod._LOCAL_BOOK
+    from opening_book.query_db import load_trie as _load
+    return _load(OPENING_BOOK_FILE)
+
+def get_subtree(node: dict):
+    """Children with uci, opening name, and popularity among master games:
+    ``share`` = % of games from this position that chose the move, ``games`` =
+    how many master games reached it. Sorted most popular first."""
+    kids = node.get("children", {}) or {}
+    total = sum(sum(c.get("stats") or [0]) for c in kids.values())
+    out = []
+    for uci, child in kids.items():
+        games = sum(child.get("stats") or [0])
+        out.append({
+            "uci": uci,
+            "opening_name": child.get("opening_name"),
+            "games": games,
+            "share": round(100 * games / total, 1) if total else None,
+        })
+    out.sort(key=lambda c: -c["games"])
+    return out
+
+@app.route("/api/openings")
+def api_openings():
+    side = request.args.get("side")
+    path = request.args.getlist("path[]")  # ["e2e4","g1f3",…]
+    trie = load_trie()
+    # If black, skip white’s first move: e.g. path[0] is white’s 1st, so we start at trie.children[path[0]].children
+    node = trie
+    for move in path:
+        node = node.get("children", {}).get(move, {})
+    return jsonify({
+        "children": get_subtree(node)
+    })
+
+@app.route("/api/openings/search")
+def api_search():
+    """Words in any order ("najdorf english", "goring") or moves ("e4 c5 Nf3")."""
+    from chess_trainer.training import opening_index
+    q = request.args.get("q", "")
+    limit = int(request.args.get("limit", 40))
+    return jsonify(opening_index.search(q, limit))
+
+
+@app.route("/api/openings/top")
+def api_top_lines():
+    """The 100 most popular specific lines (variations / sub-variations) for Browse."""
+    from chess_trainer.training import opening_index
+    return jsonify(opening_index.top_lines())
+
+
+def apply_repertoire_from_form(form) -> None:
+    """Copy the ticked openings out of a submitted form into ``PROFILE``.
+
+    ``white`` / ``black`` carry ECO opening names; ``white_path`` / ``black_path``
+    carry raw move paths for ticked lines that have no name.
+    """
+    openings = form.getlist("openings")
+    if openings:
+        PROFILE.chosen_white = openings
+        PROFILE.chosen_black = openings
+    else:
+        PROFILE.chosen_white = form.getlist("white")
+        PROFILE.chosen_black = form.getlist("black")
+    PROFILE.chosen_white_paths = form.getlist("white_path")
+    PROFILE.chosen_black_paths = form.getlist("black_path")
+    PROFILE.drill = bool(form.get("drill"))
+    PROFILE.sideline = bool(form.get("sideline"))
+    PROFILE.main_line_only = bool(form.get("main_line_only"))
+    PROFILE.coach = bool(form.get("coach"))
+    # Remember the picks and choices between launches (repertoire.json).
+    lines = []
+    for raw in form.getlist("line"):
+        try:
+            lines.append(json.loads(raw))
+        except ValueError:
+            pass
+    color = form.get("color", "random")
+    try:
+        repertoire_store.save_setup(lines, {
+            "color": color if color in ("white", "black", "random") else "random",
+            "drill": PROFILE.drill, "sideline": PROFILE.sideline,
+            "main_line_only": PROFILE.main_line_only, "coach": PROFILE.coach})
+    except OSError as e:
+        print(f"[repertoire] could not save: {e}")
+
+
+def _restore_setup() -> None:
+    """Load the last saved picks and choices into PROFILE at launch."""
+    data = repertoire_store.load()
+    named = [l["name"] for l in data["lines"] if l.get("name")]
+    paths = [",".join(l["path"]) for l in data["lines"] if not l.get("name")]
+    PROFILE.chosen_white, PROFILE.chosen_black = list(named), list(named)
+    PROFILE.chosen_white_paths, PROFILE.chosen_black_paths = list(paths), list(paths)
+    st = data["settings"]
+    if st.get("color") in ("white", "black", "random"):
+        PROFILE.preferred_color = st["color"]
+    for k in ("drill", "sideline", "main_line_only", "coach"):
+        if k in st:
+            setattr(PROFILE, k, bool(st[k]))
+
+
+@app.context_processor
+def _inject_repertoire():
+    try:
+        data = repertoire_store.load()
+    except Exception:
+        data = {"lines": [], "recent": []}
+    return {"repertoire": {"lines": data["lines"], "recent": data["recent"]}}
+
+
+@app.route("/", methods=["GET", "POST"])
+def index() -> str:
+    message: Optional[str] = None
+    if request.method == "POST":
+        global EVENT_THREAD, STOP_EVENT
+        apply_repertoire_from_form(request.form)
+        PROFILE.challenge = 0  # strength comes only from the self-calibrating rating
+        username = (request.form.get("username", "") or "").strip()
+        PROFILE.allow_all_challengers = False  # only your username may challenge the bot
+        PROFILE.allowed_username = username or None
+
+        color = request.form.get("color", "random")
+        if color not in {"white", "black", "random"}:
+            color = "random"
+        PROFILE.preferred_color = color
+
+        if not username:
+            message = "Please Provide a Username to Challenge."
+        else:
+            print(PROFILE)
+            url = create_challenge(username, PROFILE.preferred_color)
+            if not url:
+                message = "Failed to Create Challenge."
+            else:
+                webbrowser.open(url)
+                ensure_listener()  # one listener for the whole session
+                message = "Challenge Sent!"
+        note = start_auto_deepen()
+        if note:
+            message = f"{message} {note}" if message else note
+
+    if not message and DEEPEN_STATE.get("last_ok") is False:
+        message = DEEPEN_STATE["last"] + " (See the Console Window for Details.)"
+    white = build_options(white_openings, "white", PROFILE.chosen_white)
+    black = build_options(black_openings, "black", PROFILE.chosen_black)
+    return render_template(
+        "index.html",
+        white_options=white,
+        black_options=black,
+        message=message,
+        challenge=PROFILE.challenge,
+        username=PROFILE.allowed_username or "",
+        allow_all=PROFILE.allow_all_challengers,
+        color=PROFILE.preferred_color,
+        drill=PROFILE.drill,
+        sideline=PROFILE.sideline,
+        main_line_only=PROFILE.main_line_only,
+        coach=PROFILE.coach,
+        **setup_status(),
+    )
+
+@app.route("/profile", methods=["POST"])
+def profile() -> str:
+    """Save settings and open the bot profile page in the user's browser."""
+    global EVENT_THREAD, STOP_EVENT
+
+    apply_repertoire_from_form(request.form)
+    PROFILE.challenge = 0  # strength comes only from the self-calibrating rating
+    username = (request.form.get("username", "") or "").strip()
+    PROFILE.allow_all_challengers = False  # only your username may challenge the bot
+    PROFILE.allowed_username = username or None
+
+    color = request.form.get("color", "random")
+    if color not in {"white", "black", "random"}:
+        color = "random"
+    PROFILE.preferred_color = color
+
+    url = f"https://lichess.org/@/{OUR_NAME}"
+    try:
+        webbrowser.open(url, new=2)
+    except Exception:
+        pass
+
+    ensure_listener()
+    note = start_auto_deepen()
+
+    white = build_options(white_openings, "white", PROFILE.chosen_white)
+    black = build_options(black_openings, "black", PROFILE.chosen_black)
+    return render_template(
+        "index.html",
+        white_options=white,
+        black_options=black,
+        message="Bot profile saved, ready for challenges!" + (f" {note}" if note else ""),
+        challenge=PROFILE.challenge,
+        username=PROFILE.allowed_username or "",
+        allow_all=PROFILE.allow_all_challengers,
+        color=PROFILE.preferred_color,
+        drill=PROFILE.drill,
+        sideline=PROFILE.sideline,
+        main_line_only=PROFILE.main_line_only,
+        coach=PROFILE.coach,
+        **setup_status(),
+    )
+
+# ---- deepening the book for the ticked openings ------------------------------
+from chess_trainer.openings import book_deepening
+DEEPEN_STATE = book_deepening.STATE
+
+
+def _deepen_targets() -> List[str]:
+    white, black = PROFILE.get_clean_openings()
+    wpath, bpath = PROFILE.get_opening_paths()
+    return list(dict.fromkeys([t for t in white + black + wpath + bpath if t]))
+
+
+def start_auto_deepen() -> Optional[str]:
+    """Deepen the ticked openings in the background (runs on every Start)."""
+    return book_deepening.start(_deepen_targets())
+
+
+@app.route("/deepen", methods=["POST"])
+def deepen_route() -> str:
+    apply_repertoire_from_form(request.form)
+    message = start_auto_deepen() or "Tick at Least One Opening to Deepen."
+    if not message and DEEPEN_STATE.get("last_ok") is False:
+        message = DEEPEN_STATE["last"] + " (See the Console Window for Details.)"
+    white = build_options(white_openings, "white", PROFILE.chosen_white)
+    black = build_options(black_openings, "black", PROFILE.chosen_black)
+    return render_template(
+        "index.html",
+        white_options=white,
+        black_options=black,
+        message=message,
+        challenge=PROFILE.challenge,
+        username=PROFILE.allowed_username or "",
+        allow_all=PROFILE.allow_all_challengers,
+        color=PROFILE.preferred_color,
+        drill=PROFILE.drill,
+        sideline=PROFILE.sideline,
+        main_line_only=PROFILE.main_line_only,
+        coach=PROFILE.coach,
+        **setup_status(),
+    )
+
+
+
+
+@app.route("/drill")
+def drill_page() -> str:
+    from chess_trainer.training import line_drill
+    ticked = _deepen_targets()
+    names = [t for t in ticked if "," not in t]
+    return render_template("drill.html", state={
+        "ticked": names, "openings": line_drill.opening_names(),
+        "side": PROFILE.preferred_color if PROFILE.preferred_color in ("white", "black") else "white",
+    }, **setup_status())
+
+
+@app.route("/api/drill/start", methods=["POST"])
+def drill_start():
+    from chess_trainer.training import line_drill
+    d = request.get_json(force=True) or {}
+    res = line_drill.start(d.get("target", ""), d.get("side", "white"), int(d.get("plies", 20)),
+                           bool(d.get("memorize")), float(d.get("offbeat") or 0),
+                           "club" if d.get("source") == "club" else "master", bool(d.get("at_end")))
+    if not res.get("error"):
+        try:
+            label, path = line_drill.resolve(d.get("target", ""))
+            if path:
+                repertoire_store.add_recent(None if label == "Custom Line" else label, path)
+        except Exception as e:
+            print(f"[repertoire] recent not saved: {e}")
+    return jsonify(res)
+
+
+@app.route("/api/drill/move", methods=["POST"])
+def drill_move():
+    from chess_trainer.training import line_drill
+    d = request.get_json(force=True) or {}
+    return jsonify(line_drill.move(d.get("target", ""), d.get("side", "white"), int(d.get("plies", 20)),
+                                   d.get("moves") or [], d.get("move", ""), bool(d.get("retry")),
+                                   bool(d.get("memorize")), float(d.get("offbeat") or 0),
+                                   d.get("top3", True) is not False,
+                                   "club" if d.get("source") == "club" else "master"))
+
+
+@app.route("/api/drill/prep")
+def drill_prep():
+    from chess_trainer.training import line_drill
+    try:
+        return jsonify(line_drill.prep_priorities(request.args.get("target", ""),
+                                                  "black" if request.args.get("side") == "black" else "white"))
+    except Exception as e:  # show the reason in the panel instead of a blank
+        import traceback
+        traceback.print_exc()
+        return jsonify({"rows": [], "message": f"Prep List Error: {e} (Details in the Console Window)."})
+
+
+@app.route("/api/drill/hint", methods=["POST"])
+def drill_hint():
+    from chess_trainer.training import line_drill
+    d = request.get_json(force=True) or {}
+    return jsonify(line_drill.hint(d.get("target", ""), d.get("side", "white"), d.get("moves") or [],
+                                   bool(d.get("reveal"))))
+
+
+@app.route("/review")
+def review_list():
+    """Pick a game to review (bot games and imported Lichess games)."""
+    from chess_trainer.review import game_review
+    q = request.args.get("q", "")
+    source = request.args.get("source", "")
+    games = game_review.list_games(q, source)
+    return render_template("review_list.html", games=games, q=q, source=source)
+
+
+@app.route("/review/<game_id>")
+def review_page(game_id):
+    return render_template("review.html", game_id=game_id)
+
+
+@app.route("/api/review/<game_id>", methods=["GET", "POST"])
+def api_review(game_id):
+    from chess_trainer.review import game_review
+    if request.method == "POST":
+        force = bool((request.get_json(silent=True) or {}).get("force"))
+        return jsonify(game_review.start(game_id, force))
+    return jsonify(game_review.status(game_id))
+
+
+@app.route("/api/review/<game_id>/coach", methods=["POST"])
+def api_review_coach(game_id):
+    from chess_trainer.review import game_review
+    return jsonify(game_review.recoach(game_id))
+
+
+@app.route("/api/review/<game_id>/ask", methods=["POST"])
+def api_review_ask(game_id):
+    from chess_trainer.review import game_review
+    d = request.get_json(force=True) or {}
+    try:
+        return jsonify(game_review.ask_coach(game_id, int(d.get("ply", 0)), str(d.get("question", ""))))
+    except Exception as e:
+        return jsonify({"error": str(e)})
+
+
+@app.route("/report")
+def report() -> str:
+    from chess_trainer.training import training_log
+    from chess_trainer.review import lichess_import
+    return render_template("report.html", r=training_log.build_report(),
+                           mg=lichess_import.build_report(),
+                           mg_side=request.args.get("side", "") if request.args.get("side") in ("white", "black") else "",
+                           **setup_status())
+
+
+@app.route("/report/games")
+def imported_games() -> str:
+    from urllib.parse import urlencode
+    from chess_trainer.review import lichess_import
+    opening = request.args.get("opening", "")
+    side = request.args.get("side", "")
+    result = request.args.get("result", "")
+    try:
+        page = int(request.args.get("page", "1"))
+    except ValueError:
+        page = 1
+    data = lichess_import.list_games(opening, side, result, page)
+    qs = urlencode({"opening": opening, "side": side, "result": result})
+    return render_template("games.html", opening=opening, side=side, result=result, qs=qs,
+                           **data, **setup_status())
+
+
+@app.route("/report/delete-bot-game", methods=["POST"])
+def delete_bot_game():
+    from flask import redirect
+    from chess_trainer.training import training_log
+    gid = (request.form.get("id") or "").strip()
+    if gid:
+        training_log.delete_game(gid)
+    return redirect("/report")
+
+
+@app.route("/import", methods=["POST"])
+def import_games():
+    from flask import redirect
+    from chess_trainer.review import lichess_import
+    lichess_import.start()
+    return redirect("/report")
+
+
+def run_server() -> None:
+    """Start the frontend server and launch the default browser."""
+    threading.Timer(1, lambda: webbrowser.open("http://localhost:8000/")).start() # timer of 1 so we don't see a "connection refused" before Flask starts serving
+
+    app.run(host="localhost", port=8000)
+
+
+# Fire this at import time so it covers every entry point (``python -m
+# chess_trainer``, ``python -m chess_trainer.web.ui``, a WSGI server importing ``app``).
+# It's a guarded no-op when there's no token or when already started.
+try:
+    _restore_setup()  # last saved picks, colour and modes (repertoire.json)
+except Exception as e:
+    print(f"[repertoire] could not restore: {e}")
+ensure_listener()
+
+
+if __name__ == "__main__":
+    run_server()

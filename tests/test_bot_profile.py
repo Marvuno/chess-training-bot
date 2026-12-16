@@ -3,7 +3,7 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from chess_trainer.bot_profile import BotProfile
+from chess_trainer.bot.bot_profile import BotProfile
 
 
 def test_is_challenge_allowed_specific_user_only():

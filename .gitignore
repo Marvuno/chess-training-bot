@@ -200,15 +200,19 @@ cython_debug/
 .idea
 chess-trainer-venv/
 
-# Personal data created while using the app (never commit)
+# Personal data lives in data/ (created by the app). Only the opening book is shared.
+data/*
+!data/opening_book.json
+.env.bak
+
+# Personal data from older versions (kept in the project root before data/ existed)
 bot_strength.json
 training_log.json
 opening_book_deepened.json
 my_games.json
 lichess_db_cache.json
 repertoire.json
+game_reviews.json
 *.json.tmp
 
-# Your opening book: un-comment to keep it private.
-# Leave it tracked if you want people who clone the repo to get a ready-made book.
-# opening_book.json
+# To keep your opening book private too, remove the "!data/opening_book.json" line above.

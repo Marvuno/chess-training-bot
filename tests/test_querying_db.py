@@ -5,7 +5,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 from opening_book import query_db
 
-BOOK_PATH = os.path.join(os.path.dirname(__file__), "..", "opening_book.json") # kinda depends on there being a .json already?
+from chess_trainer.config import data_path
+BOOK_PATH = data_path("opening_book.json")
 
 
 def load_book():

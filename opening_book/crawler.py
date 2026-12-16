@@ -19,7 +19,8 @@ EXPLORER_URL = "https://explorer.lichess.ovh/masters"
 DEPTH = 8
 TOP_N = 8
 MIN_GAMES = 100
-OPENING_BOOK_FILE = "opening_book.json"
+from chess_trainer.config import data_path
+OPENING_BOOK_FILE = data_path("opening_book.json", "OPENING_BOOK_FILE")
 
 
 class Node:

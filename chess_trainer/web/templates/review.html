@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/static/favicon.ico">
+  <title>Game Review - Chess Training Bot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
+  {% include "_style.html" %}
+</head>
+<body>
+  <div class="shell">
+    <header class="masthead">
+      <div>
+        <div class="masthead-title">Game Review</div>
+        <div class="masthead-sub">The Moments That Decided Your Game, and How to Think About Them</div>
+      </div>
+      <div class="masthead-meta">
+        <a class="btn btn-ghost" href="/review" style="text-decoration:none">&larr; All Games</a>
+        <a class="btn btn-ghost" href="/" style="text-decoration:none">Setup</a>
+      </div>
+    </header>
+    <script id="review-state" type="application/json">{{ {"id": game_id}|tojson }}</script>
+    <div id="review-root"></div>
+  </div>
+  <script src="{{ url_for('static', filename='ui/dist/bundle.js') }}"></script>
+</body>
+</html>
