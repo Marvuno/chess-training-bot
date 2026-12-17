@@ -91,6 +91,13 @@ Click **Start Challenge**. A challenge appears on Lichess (in your normal accoun
 ### During the game
 - The bot announces the opening and its first moves in the chat, and tells you when its book ends and Stockfish takes over.
 - The **coach** posts in the game chat when you make a mistake or blunder. Each message shows the evaluation change, what went wrong, the better move and why. It also tells you when you leave your chosen line or leave master theory, and what masters play there.
+- **Draws:** the bot only agrees to a draw when there's nothing left to play for. If you offer one (½ button), it accepts:
+  - in a dead position (e.g. not enough material to win, or a repeated position);
+  - in an endgame that has stayed level for about 5 moves; or
+  - when it is clearly losing.
+
+  A level middlegame is declined ("Still Plenty to Play For"). In an endgame that has stayed level for about 10 moves, the bot offers a draw itself; press ½ to accept.
+- **Resigning:** when the bot is hopelessly lost (about −10 or a forced mate, for 3 moves in a row), it resigns with "I Resign – Well Played!", but only if the win is easy for you: you have a queen, a rook or pawns. Tricky mates such as bishop + knight are played out, so you have to prove them.
 - Type **`--best`** in the chat for the top 3 moves in the position, with reasons. Type **`--help`** for the commands.
 - Time control is 45+30 by default (`CLOCK_MINUTES` / `CLOCK_INCREMENT` in `.env`). Games are unrated.
 
@@ -213,6 +220,10 @@ Add any of these to `.env` only if you want to change the default.
 | `COACH` | on | `off` = never post coach messages (the Setup page's In-Game Coach box does this per game) |
 | `COACH_EMOJI` | on | `off` if symbols show as boxes in the Lichess chat |
 | `DRILL_MOVES` | 12 | Drill Mode ends the game at this move |
+| `DRAW_ACCEPT_CP` / `DRAW_ACCEPT_LEVEL_MOVES` | 50 / 5 | The bot accepts your draw offer in an endgame within ±0.5 that has stayed level this many moves |
+| `DRAW_ACCEPT_LOSING_CP` | -300 | ...or when it is this far behind (centipawns) |
+| `RESIGN` / `RESIGN_CP` / `RESIGN_MOVES` | on / -1000 / 3 | The bot resigns at this eval (centipawns, -1000 = -10) held for this many moves; `off` = never resigns |
+| `DRAW_OFFER_MOVES` / `DRAW_OFFER_CP` | 10 / 25 | The bot offers a draw after this many level endgame moves (within ±0.25) |
 | `SIDELINE_CHANCE` | 0.12 | Bot games: chance per book move of a sideline (Sideline Mode) |
 | `DRILL_SIDELINE_CHANCE` | 0.25 | Line Trainer: same, per opponent move |
 | `WEAK_SPOT_STEER` | 0.75 | Bot games: how often the bot steers to your weak spots |

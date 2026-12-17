@@ -163,8 +163,12 @@ def robust_stream_game_state(game_id):
 ###############################################
 
 @retry(stop=stop_after_attempt(3), wait=wait_random_exponential(multiplier=1, max=10))
-def make_move_on_board(board, game_id, chosen_move_uci):
+def make_move_on_board(board, game_id, chosen_move_uci, offer_draw=False):
     try:
+        if offer_draw and lichess_post(f"/api/bot/game/{game_id}/move/{chosen_move_uci}",
+                                       {"offeringDraw": "true"}):
+            board.push_uci(chosen_move_uci)
+            return
         client.bots.make_move(game_id, chosen_move_uci)
     except ResponseError as e:
         print(f"Could not make move {chosen_move_uci}: {e}; retrying...")
@@ -182,6 +186,47 @@ DRILL_MOVES = int(os.getenv("DRILL_MOVES", "12"))
 # Sideline mode: chance per book move of playing a rarer-but-sound move
 # instead (at most once per game).
 SIDELINE_CHANCE = float(os.getenv("SIDELINE_CHANCE", "0.12"))
+
+# Draws, only when there is nothing left to play for:
+#  - accept your offer in a dead position, or in an ENDGAME that is level
+#    (|eval| <= DRAW_ACCEPT_CP) and has stayed level for DRAW_ACCEPT_LEVEL_MOVES
+#    of the bot's moves; also when the bot is clearly lost (<= DRAW_ACCEPT_LOSING_CP)
+#  - offer one itself after DRAW_OFFER_MOVES level endgame moves (|eval| <= DRAW_OFFER_CP)
+# A level middlegame is never a draw: there is still play in it.
+DRAW_ACCEPT_CP = int(os.getenv("DRAW_ACCEPT_CP", "50"))
+DRAW_ACCEPT_LEVEL_MOVES = int(os.getenv("DRAW_ACCEPT_LEVEL_MOVES", "5"))
+DRAW_ACCEPT_LOSING_CP = int(os.getenv("DRAW_ACCEPT_LOSING_CP", "-300"))
+DRAW_OFFER_MOVES = int(os.getenv("DRAW_OFFER_MOVES", "10"))
+DRAW_OFFER_CP = int(os.getenv("DRAW_OFFER_CP", "25"))
+DRAW_OFFER_MIN_MOVE = int(os.getenv("DRAW_OFFER_MIN_MOVE", "30"))
+
+# Resigning: when the bot's full-strength eval stays at or below RESIGN_CP for
+# RESIGN_MOVES of its moves in a row AND the win is easy for a human: you have a
+# queen or rook, or pawns that can promote. Hard technical mates (bishop + knight,
+# two bishops, with no pawns) are played out so you have to prove them.
+RESIGN = (os.getenv("RESIGN") or "on").strip().lower() not in ("off", "0", "false", "no")
+RESIGN_CP = int(os.getenv("RESIGN_CP", "-1000"))
+RESIGN_MOVES = int(os.getenv("RESIGN_MOVES", "3"))
+
+
+def easy_win_for(board: chess.Board, color: bool) -> bool:
+    """Can a club player convert this without special technique?"""
+    return bool(board.pieces(chess.QUEEN, color) or board.pieces(chess.ROOK, color)
+                or board.pieces(chess.PAWN, color))
+
+
+def lichess_post(path: str, params: Optional[dict] = None) -> bool:
+    """POST to a Lichess bot endpoint that berserk doesn't wrap (draw offers)."""
+    if session is None:
+        return False
+    try:
+        r = session.post(f"https://lichess.org{path}", params=params, timeout=15)
+        if r.status_code != 200:
+            print(f"[draw] {path} -> {r.status_code} {r.text[:120]}")
+        return r.status_code == 200
+    except Exception as e:
+        print(f"[draw] {path} failed: {e}")
+        return False
 
 
 def _inside_ticked_opening(seq, bot_profile, db, trie) -> bool:
@@ -363,8 +408,107 @@ def play_game(game_id, bot_profile: BotProfile):
             announce_line()
 
         sideline_info = {"used": None}
+        draw_state = {"level_streak": 0, "last_offer": None, "handled_ply": None, "lost_streak": 0, "resigned": False}
+
+        def bot_eval(board) -> Optional[int]:
+            """Full-strength eval from the bot's side (coach's engine if running)."""
+            key = board.fen()
+            if draw_state.get("eval_fen") == key:
+                return draw_state.get("eval_cp")
+            eng = (coach_._ensure_engine() if coach_ is not None else None) or engine
+            try:
+                info = eng.analyse(board, chess.engine.Limit(time=0.3), game=object())
+                cp = info["score"].pov(bot_profile.our_color).score(mate_score=10000)
+                draw_state["eval_fen"], draw_state["eval_cp"] = key, cp
+                return cp
+            except Exception as e:
+                print(f"[draw] eval failed: {e}")
+                return None
+
+        def is_endgame(board) -> bool:
+            return analysis_stats.phase_of(board, analysis_stats.MIDDLEGAME) == analysis_stats.ENDGAME
+
+        def maybe_resign(board) -> bool:
+            """Before each bot move (from move 15): resign a hopeless position the
+            user can win easily. True = resigned."""
+            if not RESIGN or drill or board.fullmove_number < 15:
+                return False
+            cp = bot_eval(board)
+            draw_state["last_cp"] = cp
+            if cp is not None and cp <= RESIGN_CP and easy_win_for(board, user_color):
+                draw_state["lost_streak"] += 1
+            else:
+                draw_state["lost_streak"] = 0
+            if draw_state["lost_streak"] < RESIGN_MOVES:
+                return False
+            mate = cp is not None and cp <= -9000
+            try:
+                client.bots.post_message(game_id, "I Resign - Well Played! " + (
+                    "Forced Mate on the Board." if mate else f"({cp / 100:+.1f} for Me)"))
+            except Exception:
+                pass
+            try:
+                client.bots.resign_game(game_id)
+                draw_state["resigned"] = True
+                print(f"[resign] bot resigned at {cp}")
+                return True
+            except Exception as e:
+                print(f"[resign] couldn't resign: {e}")
+                return False
+
+        def track_level(board) -> None:
+            """Before each bot move: count how long an endgame has stayed level."""
+            if drill or not is_endgame(board):
+                draw_state["level_streak"] = 0
+                return
+            cp = bot_eval(board)
+            draw_state["last_cp"] = cp
+            if cp is None or abs(cp) > max(DRAW_OFFER_CP, DRAW_ACCEPT_CP):
+                draw_state["level_streak"] = 0
+            elif abs(cp) <= DRAW_OFFER_CP:
+                draw_state["level_streak"] += 1
+
+        def answer_draw_offer(board) -> bool:
+            """Decide on your draw offer. True = accepted."""
+            if board.is_insufficient_material() or board.can_claim_draw():
+                ok, msg = True, "Fair Enough - It's a Draw."
+            else:
+                cp = bot_eval(board)
+                streak = draw_state["level_streak"]
+                if cp is None:
+                    ok, msg = False, "Draw Declined - Let's Play On."
+                elif cp <= DRAW_ACCEPT_LOSING_CP:
+                    ok, msg = True, f"Draw Accepted - I'm Struggling Here ({cp / 100:+.1f} for Me)."
+                elif not is_endgame(board):
+                    ok, msg = False, f"Draw Declined - Still Plenty to Play For ({cp / 100:+.1f})."
+                elif abs(cp) > DRAW_ACCEPT_CP:
+                    ok, msg = False, f"Draw Declined - {'I Still Have Chances' if cp > 0 else 'Still Play Left'} ({cp / 100:+.1f} for Me)."
+                elif streak < DRAW_ACCEPT_LEVEL_MOVES:
+                    ok, msg = False, (f"Draw Declined - Level ({cp / 100:+.1f}), but Let's See if Either Side Can Make "
+                                      f"Progress. Offer Again in a Few Moves.")
+                else:
+                    ok, msg = True, f"Draw Accepted - Level Endgame With Nothing Left to Play For ({cp / 100:+.1f})."
+            lichess_post(f"/api/bot/game/{game_id}/draw/{'yes' if ok else 'no'}")
+            try:
+                client.bots.post_message(game_id, msg)
+            except Exception:
+                pass
+            print(f"[draw] your offer: {'accepted' if ok else 'declined'}")
+            return ok
+
+        def want_to_offer_draw(board) -> bool:
+            """Offer a draw after DRAW_OFFER_MOVES level endgame moves."""
+            if drill or board.fullmove_number < DRAW_OFFER_MIN_MOVE:
+                return False
+            last = draw_state["last_offer"]
+            if draw_state["level_streak"] >= DRAW_OFFER_MOVES and (last is None or board.fullmove_number - last >= 10):
+                draw_state["last_offer"] = board.fullmove_number
+                return True
+            return False
 
         def bot_move(board):
+            if draw_state["resigned"] or maybe_resign(board):
+                return
             chosen = lichess_openings_explorer.get_book_move(board, bot_profile)
             source = "book"
             if (chosen and getattr(bot_profile, "sideline", False) and not sideline_info["used"]
@@ -388,8 +532,15 @@ def play_game(game_id, bot_profile: BotProfile):
                                else "Opening Book Ended")
                         coach_.say(f"{coach_.sym['book']} {why} at Move {board.fullmove_number}"
                                    f" - I'm Playing Stockfish From Here.")
-            make_move_on_board(board, game_id, chosen)
-            print(f"-> ({source}) {chosen}")
+            track_level(board)
+            offer = source == "engine" and want_to_offer_draw(board)
+            make_move_on_board(board, game_id, chosen, offer_draw=offer)
+            if offer:
+                try:
+                    client.bots.post_message(game_id, "This Endgame Is Level - I'm Offering a Draw (Press \u00bd to Accept).")
+                except Exception:
+                    pass
+            print(f"-> ({source}) {chosen}" + (" [draw offered]" if offer else ""))
 
         drill_state = {"done": False}
 
@@ -445,6 +596,13 @@ def play_game(game_id, bot_profile: BotProfile):
             board.reset()
             for uci in ev["moves"].split():
                 board.push_uci(uci)
+
+            # your draw offer (Lichess sets wdraw / bdraw on the game state)
+            if ev.get("wdraw" if user_color == chess.WHITE else "bdraw") and not drill \
+                    and draw_state["handled_ply"] != len(board.move_stack):
+                draw_state["handled_ply"] = len(board.move_stack)
+                if answer_draw_offer(board):
+                    continue  # the game ends; wait for the final state
 
             if board.turn == bot_profile.our_color:
                 if defer_line:

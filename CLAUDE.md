@@ -142,6 +142,17 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
   - **Sideline:** at most once per game, with chance `SIDELINE_CHANCE`. The bot plays an offbeat move that stays inside the ticked opening. It comes either from the club database (5% or more at club level but under 10% among masters, within 1.5 pawns of best) or from a rare master move (1–10% of games, not the top two, within 0.4 pawns).
   - **Drill:** the game stops at move `DRILL_MOVES` (12). The bot posts a summary and resigns. Drill games are unrated.
   - **Weak-spot steering:** with chance `WEAK_SPOT_STEER` (0.75), the bot steers toward positions where the user previously went wrong. This applies to bot games only; the Line Trainer uses `DRILL_WEAK_SPOT_STEER`.
+- **Draws:**
+  - **Principle:** a draw only when there is nothing left to play for. A level (0.0) middlegame is never drawn.
+  - **Level streak:** before each bot move in an endgame, `track_level()` gets a full-strength eval (0.3s, coach engine) and counts how many bot moves in a row the endgame has stayed within ±`DRAW_OFFER_CP` (25cp). Outside endgames the streak resets.
+  - **Your offer** (Lichess sets `wdraw`/`bdraw` on the game state) is answered once per ply, before the bot's next move. It is **accepted** when:
+    - the position is dead (insufficient material, or a claimable repetition / 50-move draw); or
+    - it's an endgame with |eval| ≤ `DRAW_ACCEPT_CP` (50) that has stayed level for `DRAW_ACCEPT_LEVEL_MOVES` (5) bot moves; or
+    - the bot is clearly lost (≤ `DRAW_ACCEPT_LOSING_CP`, −300).
+
+    Otherwise it is **declined** with a chat line saying why: "Still Plenty to Play For", "I Still Have Chances", or "Level, but… Offer Again in a Few Moves". Uses `POST /api/bot/game/{id}/draw/yes|no` via `lichess_post()`.
+  - **The bot offers** with its move (`offeringDraw=true` on the move endpoint) once the level streak reaches `DRAW_OFFER_MOVES` (10), from move `DRAW_OFFER_MIN_MOVE` (30). It offers at most once every 10 moves. No draws in Drill mode.
+- **Resigning** (`maybe_resign()`, before each bot move from move 15, not in Drill mode): the bot resigns when its full-strength eval is ≤ `RESIGN_CP` (−1000, i.e. −10) for `RESIGN_MOVES` (3) of its moves in a row **and** `easy_win_for()` says the user can win without special technique (they have a queen, rook or pawns). Hard technical mates (bishop + knight, two bishops, no pawns) are played out. It posts "I Resign - Well Played!" first. `RESIGN=off` disables it. Evals are cached per position (`bot_eval`), so draw tracking and resigning share one analysis per move.
 - **Leaving book.** A short chat line says when the book ended or the game left the chosen line, and that Stockfish is now playing.
 - **Strength** (`strength.py`)
   - The bot's rating lives in `bot_strength.json` and moves Elo-style after each rated game, with K = max(40, 400·0.8^games). The range is 400–3190.
@@ -248,7 +259,7 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 
 ## User data files (never overwrite, delete or ship)
 
-All personal data lives in **`data/`** (`config.DATA_DIR`, overridable with `DATA_DIR`). It is created at runtime. Files left in the project root by older versions are moved into `data/` the first time `data_path()` asks for them.
+All personal data lives in **`data/`** (`config.DATA_DIR`, overridable with `DATA_DIR`). It is created at runtime. Files left in the project root by older versions are moved into `data/` at start-up (`config.migrate_data()`, run when `chess_trainer` is imported); `data_path()` also moves a single file on first use.
 
 | File (in `data/`) | Contents |
 |---|---|
@@ -291,6 +302,9 @@ The user copies the new files over the project folder, so anything shipped overw
 | `COACH_TIME` / `COACH_BEST_TIME` | 0.3 / 1.0 s | bot/coach |
 | `BOOK_MAX_PLY` / `BOOK_VARIETY` / `BOOK_MIN_SHARE` | 24 / 0.5 / 0.03 | opening_book |
 | `DRILL_MOVES` | 12 | bot Drill mode |
+| `DRAW_ACCEPT_CP` / `DRAW_ACCEPT_LEVEL_MOVES` / `DRAW_ACCEPT_LOSING_CP` | 50 / 5 / -300 | bot accepts your draw offer |
+| `DRAW_OFFER_MOVES` / `DRAW_OFFER_CP` / `DRAW_OFFER_MIN_MOVE` | 10 / 25 / 30 | bot offers a draw itself |
+| `RESIGN` / `RESIGN_CP` / `RESIGN_MOVES` | on / -1000 / 3 | bot resigns hopeless positions you can win easily |
 | `SIDELINE_CHANCE` | 0.12 | bot Sideline mode |
 | `WEAK_SPOT_STEER` / `WEAK_SPOT_MASTERED` | 0.75 / 3 | bot games, weak spots |
 | `DRILL_WEAK_SPOT_STEER` / `DRILL_SIDELINE_CHANCE` | 0.30 / 0.25 | Line Trainer |
@@ -317,7 +331,6 @@ When adding a setting: give it a default in code, add it to this table and READM
   - a strength slider (strength is automatic);
   - a challenger free-for-all option;
   - a manual deepen button;
-  - a bot resign mechanism (only Drill mode resigns).
 - **Repeatable analysis.** Use fixed-depth or fixed-time `engine.analyse` calls. Pass `game=object()` where repeatable fixed-depth results are needed.
 - **No phase split** in accuracy or mistake stats on the report.
 - **Front-end changes** go in `static/ui/src/*.jsx`. Rebuild `bundle.js` afterwards. Templates share CSS via `_style.html` and table macros via `_report_macros.html`.

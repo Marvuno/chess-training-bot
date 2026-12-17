@@ -44,6 +44,21 @@ def data_path(name: str, env: Optional[str] = None) -> str:
     return path
 
 
+DATA_FILES = ("opening_book.json", "opening_book_deepened.json", "bot_strength.json", "training_log.json",
+              "my_games.json", "lichess_db_cache.json", "repertoire.json", "game_reviews.json")
+
+
+def migrate_data() -> None:
+    """Move every personal file an older version left in the project root into data/
+    at start-up (not only when a feature first needs it)."""
+    for name in DATA_FILES:
+        if os.path.exists(os.path.join(PROJECT_ROOT, name)):
+            data_path(name)
+
+
+migrate_data()
+
+
 BUNDLED_STOCKFISH = os.path.join(PROJECT_ROOT, "stockfish", "stockfish-windows-x86-64-universal.exe")
 
 
