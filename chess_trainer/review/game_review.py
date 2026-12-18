@@ -11,7 +11,8 @@ later rewrite it from the same facts). Steps:
      blunder / mistake        your move dropped your winning chances 30 / 20+ points
      missed_win               you were winning (75%+) and let it slip
      missed_punish            the opponent erred and your reply gave it back
-     only_move                only one move held (2nd best much worse) - found or not
+     only_move                only one QUIET move held (2nd best much worse) - found or not;
+                              captures, checks, check escapes and mid-exchange moves don't count
      opponent_error           the opponent dropped 25+ points
      turning_point            the single biggest swing of the game (an extra tag)
 4. Analyse each moment deeper (top 3 moves, the line after your move) and
@@ -64,7 +65,29 @@ def _save(data: dict) -> None:
 
 def get_saved(game_id: str) -> Optional[dict]:
     r = _load().get(game_id)
-    return r if r and r.get("version") == REVIEW_VERSION else None
+    if not (r and r.get("version") == REVIEW_VERSION):
+        return None
+    return _drop_obvious_only_moves(r)
+
+
+def _drop_obvious_only_moves(r: dict) -> dict:
+    """Reviews saved before the quiet-only-move rule: hide 'Only Move - Found'
+    moments that were captures, checks or mid-exchange, without re-analysing."""
+    keep = []
+    moves = [chess.Move.from_uci(u) for u in r.get("ucis", [])]
+    for m in r.get("moments", []):
+        if m.get("kind") == "only_move":
+            board = chess.Board()
+            for mv in moves[:m["ply"]]:
+                board.push(mv)
+            best = (m.get("top") or [{}])[0].get("uci") or m.get("played_uci")
+            if not _is_quiet_only_move(board, best, moves, m["ply"]):
+                continue
+        keep.append(m)
+    if len(keep) != len(r.get("moments", [])):
+        me = chess.WHITE if r.get("color") == "white" else chess.BLACK
+        r = dict(r, moments=keep, summary=_summary(keep, me))
+    return r
 
 
 def reviewed_ids() -> set:
@@ -306,7 +329,7 @@ def review_game(game_id: str) -> dict:
                     tags.append("missed_punish")
                 sec = second_wp[i]
                 only = (sec is not None and before - sec >= 20 and before >= 35
-                        and not _is_recapture(boards[i], moves, i))
+                        and _is_quiet_only_move(boards[i], best_uci[i], moves, i))
                 if only and played_best:
                     cand.append({"ply": i, "kind": "only_move", "tags": ["found"], "weight": before - sec})
                 elif kind:
@@ -362,6 +385,29 @@ def review_game(game_id: str) -> dict:
         data[game_id] = review
         _save(data)
     return review
+
+
+def _is_quiet_only_move(board: chess.Board, best: Optional[str], moves: List[chess.Move], i: int) -> bool:
+    """Only moves worth highlighting are QUIET ones - the kind you have to find.
+    Not counted: captures and recaptures, checks, getting out of check, moves in
+    the middle of an exchange (the opponent just captured), and positions with
+    hardly any choice (2 legal moves or fewer)."""
+    if not best:
+        return False
+    try:
+        mv = chess.Move.from_uci(best)
+    except ValueError:
+        return False
+    if board.is_check() or board.legal_moves.count() <= 2:
+        return False
+    if board.is_capture(mv) or board.gives_check(mv) or mv.promotion:
+        return False
+    if i > 0:
+        prev_board = board.copy()
+        prev_board.pop()
+        if prev_board.is_capture(moves[i - 1]):
+            return False  # mid-exchange: the natural reply is usually forced
+    return True
 
 
 def _is_recapture(board: chess.Board, moves: List[chess.Move], i: int) -> bool:

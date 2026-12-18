@@ -153,7 +153,8 @@ def weak_spot_move(board, bot_profile: BotProfile):
         from chess_trainer.training import training_log
     except Exception:
         return None
-    if random.random() >= WEAK_STEER:
+    steer = getattr(bot_profile, "weak_steer", None)
+    if random.random() >= (WEAK_STEER if steer is None else steer):
         return None
     user_side = "black" if bot_profile.our_color == chess.WHITE else "white"
     seq = [m.uci() for m in board.move_stack]

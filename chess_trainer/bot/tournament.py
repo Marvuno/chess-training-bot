@@ -1,0 +1,187 @@
+"""Tournaments: a first-to-N-wins match against the bot.
+
+Rules
+  * First to WINS_NEEDED (3) wins; draws are recorded but don't count.
+  * Time control TOURNAMENT_CLOCK (30+0); colours alternate each game
+    (game 1 random).
+  * The bot's normal rating is used and keeps adjusting after every game.
+  * Serious rules: no in-game coach, no --best / --help, no Drill mode.
+  * Aborted games (and games ended before both sides moved) never count.
+  * One active tournament at a time; it can be paused and resumed freely.
+
+Styles (chosen at the start)
+  standard    most-played master moves; a popular opening each game
+  drilled     targets your weak openings / weak spots, one tested sideline a game
+  fixed       always the opening you chose; normal play once you leave the book
+  aggressive  gambits and sharp lines; forcing moves when they cost almost nothing
+
+Storage: data/tournaments.json  {"next_id", "active", "finished": [...]}
+"""
+from __future__ import annotations
+
+import json
+import os
+import random
+import threading
+import time
+from typing import Optional
+
+from chess_trainer.config import data_path
+
+STORE = data_path("tournaments.json", "TOURNAMENTS_FILE")
+WINS_NEEDED = int(os.getenv("TOURNAMENT_WINS", "3"))
+CLOCK_MINUTES = float(os.getenv("TOURNAMENT_CLOCK_MINUTES", "30"))
+CLOCK_INCREMENT = int(os.getenv("TOURNAMENT_CLOCK_INCREMENT", "0"))
+
+STYLES = {
+    "standard": {"name": "Standard AI",
+                 "blurb": "Plays the Most-Played Master Moves: a Mainstream Opening Each Game, by the Book."},
+    "drilled": {"name": "Drilled AI",
+                "blurb": "Has Studied You: Aims for the Openings and Positions You Handle Worst, and Tests You "
+                         "With a Sound Sideline Each Game."},
+    "fixed": {"name": "Fixed AI",
+              "blurb": "Plays the One Opening You Choose, Every Game, With Both Colours. Normal Play Once You "
+                       "Leave the Book."},
+    "aggressive": {"name": "Aggressive AI",
+                   "blurb": "Loves Gambits and Sharp Lines, and Prefers Checks, Captures and Attacks When They "
+                            "Cost Almost Nothing."},
+}
+
+_LOCK = threading.Lock()
+
+
+# ---- storage ------------------------------------------------------------------------
+def _load() -> dict:
+    try:
+        with open(STORE, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    data.setdefault("next_id", 1)
+    data.setdefault("active", None)
+    data.setdefault("finished", [])
+    return data
+
+
+def _save(data: dict) -> None:
+    tmp = STORE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, STORE)
+
+
+def active() -> Optional[dict]:
+    return _load()["active"]
+
+
+def finished() -> list:
+    return list(reversed(_load()["finished"]))
+
+
+def trophies() -> list:
+    return [t for t in finished() if t.get("winner") == "you"]
+
+
+def label(t: dict) -> str:
+    return f"Tournament #{t['id']}"
+
+
+# ---- lifecycle ----------------------------------------------------------------------
+def start(style: str, fixed_line: Optional[dict] = None) -> dict:
+    if style not in STYLES:
+        raise ValueError("Unknown Style")
+    if style == "fixed" and not (fixed_line and fixed_line.get("path")):
+        raise ValueError("Choose the Opening for the Fixed AI First")
+    with _LOCK:
+        data = _load()
+        if data["active"]:
+            raise ValueError("A Tournament Is Already Running - Finish or Abandon It First")
+        t = {
+            "id": data["next_id"], "style": style, "style_name": STYLES[style]["name"],
+            "fixed_line": fixed_line if style == "fixed" else None,
+            "started": time.strftime("%Y-%m-%d %H:%M"), "ended": None,
+            "first_color": random.choice(["white", "black"]),
+            "wins_needed": WINS_NEEDED, "clock": f"{int(CLOCK_MINUTES)}+{CLOCK_INCREMENT}",
+            "you": 0, "bot": 0, "draws": 0, "games": [], "pending": None, "winner": None,
+        }
+        data["next_id"] += 1
+        data["active"] = t
+        _save(data)
+        return t
+
+
+def abandon() -> Optional[dict]:
+    with _LOCK:
+        data = _load()
+        t = data["active"]
+        if not t:
+            return None
+        t["winner"], t["ended"], t["pending"] = "abandoned", time.strftime("%Y-%m-%d %H:%M"), None
+        data["finished"].append(t)
+        data["active"] = None
+        _save(data)
+        return t
+
+
+def next_user_color(t: dict) -> str:
+    """Colours alternate; aborted games don't count, so they don't flip it."""
+    n = len(t["games"])
+    first = t["first_color"]
+    return first if n % 2 == 0 else ("black" if first == "white" else "white")
+
+
+def set_pending(challenge_id: str, user_color: str) -> None:
+    with _LOCK:
+        data = _load()
+        t = data["active"]
+        if t:
+            t["pending"] = {"id": challenge_id, "user_color": user_color, "number": len(t["games"]) + 1,
+                            "sent": time.strftime("%Y-%m-%d %H:%M")}
+            _save(data)
+
+
+def game_info(game_id: str) -> Optional[dict]:
+    """If ``game_id`` is the active tournament's current game: {tournament, number, user_color, style...}."""
+    t = active()
+    if not t or not t.get("pending") or t["pending"]["id"] != game_id:
+        return None
+    return {"id": t["id"], "label": label(t), "number": t["pending"]["number"],
+            "user_color": t["pending"]["user_color"], "style": t["style"],
+            "fixed_line": t.get("fixed_line"), "score": f"{t['you']}-{t['bot']}"}
+
+
+def record(game_id: str, score: Optional[float], opening: str = "") -> Optional[dict]:
+    """Record a finished tournament game (score: 1 you won, 0.5 draw, 0 bot won,
+    None = aborted / no result -> not counted). Returns the tournament."""
+    with _LOCK:
+        data = _load()
+        t = data["active"]
+        if not t or not t.get("pending") or t["pending"]["id"] != game_id:
+            return None
+        p = t["pending"]
+        t["pending"] = None
+        if score is None:
+            _save(data)
+            return t
+        t["games"].append({"game_id": game_id, "number": p["number"], "user_color": p["user_color"],
+                           "score": score, "opening": opening, "date": time.strftime("%Y-%m-%d %H:%M")})
+        if score == 1:
+            t["you"] += 1
+        elif score == 0:
+            t["bot"] += 1
+        else:
+            t["draws"] += 1
+        if t["you"] >= t["wins_needed"] or t["bot"] >= t["wins_needed"]:
+            t["winner"] = "you" if t["you"] >= t["wins_needed"] else "bot"
+            t["ended"] = time.strftime("%Y-%m-%d %H:%M")
+            data["finished"].append(t)
+            data["active"] = None
+        _save(data)
+        return t
+
+
+def is_rematch_of_tournament_game(challenge: dict) -> bool:
+    """A Lichess 'Rematch' of the last tournament game."""
+    t = active()
+    prev = challenge.get("rematchOf")
+    return bool(t and prev and t["games"] and t["games"][-1]["game_id"] == prev)

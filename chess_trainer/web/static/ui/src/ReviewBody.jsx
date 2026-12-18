@@ -77,7 +77,7 @@ function arrowPolygon(x1, y1, x2, y2, w) {
 }
 
 const KIND_COLOR = {
-  blunder: "#e5636f", mistake: "#e8a24a", only_move: "#4fb477", opponent_error: "#6c8cff",
+  blunder: "#cf8173", mistake: "#d2a45f", only_move: "#8db39a", opponent_error: "#8aa6c8",
 };
 
 function Board({ fen, flip, arrows = [], last }) {
@@ -152,11 +152,18 @@ function EvalGraph({ wp, moments, ply, onPick }) {
   return (
     <svg ref={ref} viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: 150, cursor: "pointer", display: "block" }}
          preserveAspectRatio="none" onClick={click}>
-      <rect x="0" y="0" width={W} height={H / 2} fill="rgba(255,255,255,0.06)" />
-      <rect x="0" y={H / 2} width={W} height={H / 2} fill="rgba(0,0,0,0.18)" />
+      <rect x="0" y="0" width={W} height={H / 2} fill="rgba(236,226,204,0.04)" />
+      <rect x="0" y={H / 2} width={W} height={H / 2} fill="rgba(0,0,0,0.22)" />
       <line x1="0" x2={W} y1={H / 2} y2={H / 2} stroke="rgba(255,255,255,0.25)" strokeDasharray="4 4" />
-      <polygon points={`0,${H / 2} ${pts} ${W},${H / 2}`} fill="rgba(140,120,255,0.18)" />
-      <polyline points={pts} fill="none" stroke="var(--color-accent-200, #a99cff)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      <defs>
+        <linearGradient id="wpFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#d3bf94" stopOpacity="0.30" />
+          <stop offset="0.5" stopColor="#d4a951" stopOpacity="0.06" />
+          <stop offset="1" stopColor="#cf8173" stopOpacity="0.22" />
+        </linearGradient>
+      </defs>
+      <polygon points={`0,${H / 2} ${pts} ${W},${H / 2}`} fill="url(#wpFill)" />
+      <polyline points={pts} fill="none" stroke="#d3bf94" strokeWidth="2" vectorEffect="non-scaling-stroke" />
       <line x1={x(ply)} x2={x(ply)} y1="0" y2={H} stroke="rgba(255,255,255,0.6)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
       {moments.map((m) => (
         <circle key={m.ply} cx={x(m.ply + 1)} cy={y(wp[m.ply + 1])} r="5" fill={KIND_COLOR[m.kind] || "#fff"}
@@ -321,9 +328,9 @@ export default function ReviewBody({ initial }) {
           </div>
           {llm && llm.lesson && (
             <div className="coach-box"><b>Coach&rsquo;s Summary:</b> {llm.lesson}
-              <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+              <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
                 {llm.model ? `Written by ${llm.model} \u00b7 ` : ""}
-                <button className="btn btn-ghost" style={{ padding: 0, fontSize: 11 }} onClick={recoach} disabled={coachBusy}>
+                <button className="btn btn-ghost" style={{ padding: 0, fontSize: 13 }} onClick={recoach} disabled={coachBusy}>
                   {coachBusy ? "Rewriting\u2026" : "Rewrite Coach Text (Uses 1 Request)"}
                 </button>
               </div>
@@ -392,7 +399,7 @@ export default function ReviewBody({ initial }) {
                     </button>
                   </div>
                   {m.top.length > 1 && (
-                    <div className="muted" style={{ marginTop: 8, fontSize: 13 }}>
+                    <div className="muted" style={{ marginTop: 8, fontSize: 14.5 }}>
                       Top Moves: {m.top.map((t) => `${t.san} (${t.eval})`).join(" · ")}
                     </div>
                   )}
@@ -474,7 +481,7 @@ export default function ReviewBody({ initial }) {
         </div>
         {answer && !answer.busy && (
           <div className="coach-box" style={{ marginTop: 8 }}>
-            <div className="muted" style={{ fontSize: 12 }}>
+            <div className="muted" style={{ fontSize: 13.5 }}>
               About the Position {answer.ply === 0 ? "at the Start" : `After ${moveLabel(answer.ply - 1, rv.sans[answer.ply - 1])}`}
               {answer.note ? ` · ${answer.note}` : ""}
             </div>

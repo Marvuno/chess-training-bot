@@ -5,13 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="/static/favicon.ico">
   <title>Chess Training Bot Setup</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
   {% include "_style.html" %}
 </head>
 <body>
   <div class="shell">
+    {% include "_nav.html" %}
     <header class="masthead">
       <div>
         <div class="masthead-title">Chess Training Bot</div>
@@ -49,10 +47,7 @@
     <form class="setup-form" action="/" method="post">
       <div id="react-root"></div>
       <div class="actions">
-        <button class="btn btn-primary btn-block" type="submit">Start Challenge</button>
-        <a class="btn btn-ghost btn-block" href="/drill" style="text-align:center;text-decoration:none">Line Trainer</a>
-        <a class="btn btn-ghost btn-block" href="/report" style="text-align:center;text-decoration:none">Opening Report Card</a>
-        <a class="btn btn-ghost btn-block" href="/review" style="text-align:center;text-decoration:none">Game Review</a>
+        <button class="btn btn-primary btn-block btn-lg" type="submit">Start Challenge</button>
       </div>
     </form>
   </div>

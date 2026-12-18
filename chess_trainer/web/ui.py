@@ -11,7 +11,7 @@ import os
 if __package__ is None or __package__ == "":
     sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from flask import Flask, request, render_template, jsonify
+from flask import Flask, request, render_template, jsonify, redirect, url_for
 import requests
 import html
 
@@ -174,6 +174,13 @@ def api_search():
     return jsonify(opening_index.search(q, limit))
 
 
+@app.route("/api/repertoire/remove", methods=["POST"])
+def api_repertoire_remove():
+    path = (request.get_json(force=True) or {}).get("path") or []
+    repertoire_store.remove(path)
+    return jsonify({"ok": True})
+
+
 @app.route("/api/openings/top")
 def api_top_lines():
     """The 100 most popular specific lines (variations / sub-variations) for Browse."""
@@ -238,6 +245,13 @@ def _inject_repertoire():
         data = repertoire_store.load()
     except Exception:
         data = {"lines": [], "recent": []}
+    try:  # give unnamed positions (e.g. from Prep Priorities) their opening's name
+        from chess_trainer.training import opening_index
+        for l in data["lines"] + data["recent"]:
+            if not l.get("name"):
+                l["name"] = opening_index.name_for_path(l.get("path") or []) or None
+    except Exception:
+        pass
     return {"repertoire": {"lines": data["lines"], "recent": data["recent"]}}
 
 
@@ -400,7 +414,11 @@ def drill_start():
         try:
             label, path = line_drill.resolve(d.get("target", ""))
             if path:
-                repertoire_store.add_recent(None if label == "Custom Line" else label, path)
+                name = None if label == "Custom Line" else label
+                if not name:  # a position from Prep Priorities: name it after its opening
+                    from chess_trainer.training import opening_index
+                    name = opening_index.name_for_path(path)
+                repertoire_store.add_recent(name, path)
         except Exception as e:
             print(f"[repertoire] recent not saved: {e}")
     return jsonify(res)
@@ -435,6 +453,59 @@ def drill_hint():
     d = request.get_json(force=True) or {}
     return jsonify(line_drill.hint(d.get("target", ""), d.get("side", "white"), d.get("moves") or [],
                                    bool(d.get("reveal"))))
+
+
+@app.route("/tournament")
+def tournament_page():
+    from chess_trainer.bot import tournament
+    from chess_trainer.training import training_log
+    t = tournament.active()
+    msg = request.args.get("msg", "")
+    bot_games = {g.get("id"): g for g in training_log.load().get("games", [])}
+    return render_template("tournament.html", t=t, styles=tournament.STYLES, finished=tournament.finished(),
+                           trophies=tournament.trophies(), msg=msg, games=bot_games,
+                           next_color=tournament.next_user_color(t) if t else None,
+                           wins_needed=tournament.WINS_NEEDED,
+                           clock=f"{int(tournament.CLOCK_MINUTES)}+{tournament.CLOCK_INCREMENT}")
+
+
+@app.route("/tournament/start", methods=["POST"])
+def tournament_start():
+    from chess_trainer.bot import tournament
+    style = request.form.get("style", "")
+    fixed = None
+    if style == "fixed":
+        try:
+            fixed = json.loads(request.form.get("fixed_line") or "null")
+        except ValueError:
+            fixed = None
+    try:
+        t = tournament.start(style, fixed)
+        msg = f"{tournament.label(t)} Started - {t['style_name']}. Press Play Next Game When Ready."
+    except ValueError as e:
+        msg = str(e)
+    return redirect(url_for("tournament_page", msg=msg))
+
+
+@app.route("/tournament/next", methods=["POST"])
+def tournament_next():
+    from chess_trainer.bot.trainer import create_tournament_challenge
+    username = PROFILE.allowed_username or os.getenv("LICHESS_USERNAME", "")
+    if not username:
+        return redirect(url_for("tournament_page", msg="Set LICHESS_USERNAME in .env First."))
+    url, info = create_tournament_challenge(username)
+    if not url:
+        return redirect(url_for("tournament_page", msg=f"Could Not Send the Challenge: {info}."))
+    ensure_listener()
+    webbrowser.open(url)
+    return redirect(url_for("tournament_page", msg=f"Challenge Sent - You Play {info.title()}. Accept It on Lichess."))
+
+
+@app.route("/tournament/abandon", methods=["POST"])
+def tournament_abandon():
+    from chess_trainer.bot import tournament
+    t = tournament.abandon()
+    return redirect(url_for("tournament_page", msg=f"{tournament.label(t)} Abandoned." if t else ""))
 
 
 @app.route("/review")

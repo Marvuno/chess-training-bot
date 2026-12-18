@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/static/favicon.ico">
+  <title>Tournament - Chess Training Bot</title>
+  {% include "_style.html" %}
+</head>
+<body>
+{% set piece_for = {"standard": "wR", "drilled": "wB", "fixed": "wK", "aggressive": "wQ"} %}
+{% macro trophy(size=64) -%}
+  <svg class="trophy-svg" width="{{ size }}" height="{{ size }}" viewBox="0 0 64 64" aria-hidden="true">
+    <defs>
+      <linearGradient id="brass" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#f3d58a"/><stop offset=".45" stop-color="#c99a3e"/><stop offset="1" stop-color="#7a5a1e"/>
+      </linearGradient>
+    </defs>
+    <path d="M18 8h28v10c0 9-6 16-14 16S18 27 18 18z" fill="url(#brass)"/>
+    <path d="M18 12H9c0 9 5 14 11 14M46 12h9c0 9-5 14-11 14" fill="none" stroke="url(#brass)" stroke-width="3"/>
+    <rect x="29" y="33" width="6" height="11" fill="url(#brass)"/>
+    <path d="M21 44h22l3 8H18z" fill="url(#brass)"/>
+    <rect x="15" y="52" width="34" height="5" rx="1" fill="#5b4318"/>
+  </svg>
+{%- endmacro %}
+  <div class="shell">
+    {% include "_nav.html" %}
+    <header class="masthead">
+      <div>
+        <div class="masthead-title">Tournament</div>
+        <div class="masthead-sub">First to {{ wins_needed }} Wins Against the Bot, {{ clock }}, Colours Alternate</div>
+      </div>
+      <div class="masthead-meta">
+        <a class="btn btn-ghost" href="/review">Game Review</a>
+        <a class="btn btn-ghost" href="/">&larr; Back to Setup</a>
+      </div>
+    </header>
+
+    {% if msg %}<div class="message">{{ msg }}</div>{% endif %}
+
+    {% if t %}
+      <section class="scoreboard">
+        <div class="sb-title">{{ "Tournament #" ~ t.id }} <span>{{ t.style_name }}</span></div>
+        <div class="sb-score">
+          <div class="sb-side">
+            <div class="sb-name">You</div>
+            <div class="sb-num">{{ t.you }}</div>
+            <div class="sb-pips">{% for i in range(t.wins_needed) %}<i class="{{ 'on' if i < t.you }}"></i>{% endfor %}</div>
+          </div>
+          <div class="sb-mid">
+            <div class="sb-dash">&ndash;</div>
+            <div class="sb-draws">{{ t.draws }} Draw{{ '' if t.draws == 1 else 's' }}</div>
+          </div>
+          <div class="sb-side">
+            <div class="sb-name">Bot</div>
+            <div class="sb-num">{{ t.bot }}</div>
+            <div class="sb-pips">{% for i in range(t.wins_needed) %}<i class="{{ 'on' if i < t.bot }}"></i>{% endfor %}</div>
+          </div>
+        </div>
+        <div class="sb-next">
+          {% if t.pending %}
+            Game {{ t.pending.number }} Challenge Sent &mdash; You Play {{ t.pending.user_color|title }}. Accept It on Lichess, or Send It Again.
+          {% else %}
+            Next: Game {{ t.games|length + 1 }}, You Play <b>{{ next_color|title }}</b>.
+          {% endif %}
+        </div>
+        <div class="sb-actions">
+          <form method="post" action="/tournament/next"><button class="btn btn-primary btn-lg" type="submit">Play Next Game</button></form>
+          <form method="post" action="/tournament/abandon"
+                onsubmit="return confirm('Abandon this tournament? It moves to History without a result.')">
+            <button class="btn btn-ghost" type="submit">Abandon Tournament</button>
+          </form>
+        </div>
+        {% if t.fixed_line %}<div class="sb-note">Opening: {{ t.fixed_line.name or 'Custom Line' }}</div>{% endif %}
+        <p class="sb-rules">Tournament Rules: No In-Game Coach and No Chat Commands. Draws Are Recorded but Don't Count as Wins.
+          The Bot's Rating Keeps Adjusting After Every Game. Pause Any Time &mdash; Progress Is Saved.</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2 class="panel-title">Games</h2><span class="panel-note">Started {{ t.started }}</span></div>
+        {% if not t.games %}
+          <p class="empty-note">No Games Yet. Press Play Next Game to Start Game 1.</p>
+        {% else %}
+          <table class="rc">
+            <thead><tr><th>Game</th><th>You</th><th>Result</th><th>Opening</th><th>Date</th><th></th></tr></thead>
+            <tbody>
+            {% for g in t.games|reverse %}
+              <tr>
+                <td>{{ g.number }}</td>
+                <td>{{ g.user_color|title }}</td>
+                <td class="res res-{{ 'w' if g.score == 1 else ('l' if g.score == 0 else 'd') }}">
+                  {{ 'Win' if g.score == 1 else ('Loss' if g.score == 0 else 'Draw') }}</td>
+                <td>{{ g.opening }}</td>
+                <td class="muted">{{ g.date }}</td>
+                <td><a href="/review/{{ g.game_id }}">Review</a></td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        {% endif %}
+      </section>
+    {% else %}
+      <form class="panel" method="post" action="/tournament/start" id="start-form">
+        <div class="panel-head"><h2 class="panel-title">Start a Tournament</h2>
+          <span class="panel-note">First to {{ wins_needed }} Wins, {{ clock }}</span></div>
+        <div class="style-grid">
+          {% for key, s in styles.items() %}
+            <label class="style-card">
+              <input type="radio" name="style" value="{{ key }}" {{ 'checked' if loop.first }}>
+              <img src="/static/pieces/{{ piece_for[key] }}.svg" alt="" class="style-piece">
+              <span class="style-name">{{ s.name }}</span>
+              <span class="style-blurb">{{ s.blurb }}</span>
+            </label>
+          {% endfor %}
+        </div>
+        <div id="fixed-box" class="fixed-box" hidden>
+          <div class="sub-label">Opening for the Fixed AI (Played Every Game, Both Colours)</div>
+          <input class="input" id="fixed-q" placeholder="Search by Name or Moves: Scotch Gambit, Caro Kann Advance, e4 c5 Nf3">
+          <div id="fixed-results" class="tree" style="max-height:220px"></div>
+          <div id="fixed-chosen" class="sb-note"></div>
+          <input type="hidden" name="fixed_line" id="fixed-line">
+        </div>
+        <div class="start-row"><button class="btn btn-primary btn-lg" type="submit">Start Tournament</button></div>
+      </form>
+    {% endif %}
+
+    <section class="cabinet">
+      <div class="panel-head"><h2 class="panel-title">Trophy Cabinet</h2>
+        <span class="panel-note">{{ trophies|length }} Tournament{{ '' if trophies|length == 1 else 's' }} Won</span></div>
+      {% if not trophies %}
+        <p class="empty-note">Win a Tournament to Place Your First Trophy Here.</p>
+      {% else %}
+        <div class="shelf">
+          {% for tr in trophies %}
+            <div class="trophy">
+              {{ trophy(72) }}
+              <div class="plaque">
+                <b>Tournament #{{ tr.id }}</b>
+                <span>{{ tr.style_name }}</span>
+                <span class="plaque-score">{{ tr.you }}&ndash;{{ tr.bot }}{% if tr.draws %}, {{ tr.draws }} Draw{{ '' if tr.draws == 1 else 's' }}{% endif %}</span>
+                <span class="muted">{{ (tr.ended or '')[:10] }}</span>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </section>
+
+    {% set others = finished|rejectattr("winner", "equalto", "you")|list %}
+    {% if others %}
+      <section class="panel">
+        <div class="panel-head"><h2 class="panel-title">History</h2></div>
+        <table class="rc">
+          <thead><tr><th>Tournament</th><th>Style</th><th>Result</th><th>Score</th><th>Ended</th></tr></thead>
+          <tbody>
+          {% for h in others %}
+            <tr><td>#{{ h.id }}</td><td>{{ h.style_name }}</td>
+              <td>{{ 'Bot Won' if h.winner == 'bot' else 'Abandoned' }}</td>
+              <td>{{ h.you }}&ndash;{{ h.bot }}{% if h.draws %} ({{ h.draws }} D){% endif %}</td>
+              <td class="muted">{{ h.ended }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </section>
+    {% endif %}
+  </div>
+
+  <script>
+  (function () {
+    const form = document.getElementById("start-form");
+    if (!form) return;
+    const box = document.getElementById("fixed-box"), q = document.getElementById("fixed-q");
+    const res = document.getElementById("fixed-results"), chosen = document.getElementById("fixed-chosen");
+    const hidden = document.getElementById("fixed-line");
+    const sync = () => { box.hidden = form.style.value !== "fixed"; };
+    form.querySelectorAll("input[name=style]").forEach((r) => r.addEventListener("change", sync));
+    sync();
+    let timer = null;
+    q && q.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!q.value.trim()) { res.innerHTML = ""; return; }
+        fetch("/api/openings/search?limit=15&q=" + encodeURIComponent(q.value)).then((r) => r.json()).then((d) => {
+          res.innerHTML = "";
+          (d.matches || []).forEach((m) => {
+            const row = document.createElement("div");
+            row.className = "tree-row";
+            row.style.cursor = "pointer";
+            row.innerHTML = '<span class="tree-move"></span><span class="tree-name"></span>';
+            row.children[0].textContent = m.name || "Custom Line";
+            row.children[1].textContent = m.moves;
+            row.onclick = () => {
+              res.querySelectorAll(".tree-row").forEach((x) => x.classList.remove("is-checked"));
+              row.classList.add("is-checked");
+              hidden.value = JSON.stringify({ name: m.name, path: m.path });
+              chosen.textContent = "Chosen: " + (m.name || "Custom Line") + " (" + m.moves + ")";
+            };
+            res.appendChild(row);
+          });
+        });
+      }, 250);
+    });
+    form.addEventListener("submit", (e) => {
+      if (form.style.value === "fixed" && !hidden.value) {
+        e.preventDefault();
+        chosen.textContent = "Pick an Opening From the Search Results First.";
+      }
+    });
+  })();
+  </script>
+</body>
+</html>

@@ -12,7 +12,6 @@ import requests
 from requests import HTTPError
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
-from tenacity import retry, stop_after_attempt, wait_random_exponential
 
 import webbrowser
 from berserk.exceptions import ResponseError
@@ -44,6 +43,7 @@ from chess_trainer.bot import strength, coach, game_line
 from chess_trainer.training import training_log
 from chess_trainer.openings import book_deepening
 from chess_trainer.review import analysis_stats
+from chess_trainer.bot import tournament, tournament_styles
 import dataclasses
 import random
 from opening_book import lichess_openings_explorer
@@ -162,21 +162,63 @@ def robust_stream_game_state(game_id):
 #   Decorated move sender with retry
 ###############################################
 
-@retry(stop=stop_after_attempt(3), wait=wait_random_exponential(multiplier=1, max=10))
-def make_move_on_board(board, game_id, chosen_move_uci, offer_draw=False):
+def lichess_moves(game_id: str) -> Optional[list]:
+    """The game's moves as Lichess has them right now (UCI), or None."""
+    if session is None:
+        return None
     try:
-        if offer_draw and lichess_post(f"/api/bot/game/{game_id}/move/{chosen_move_uci}",
-                                       {"offeringDraw": "true"}):
+        r = session.get(f"https://lichess.org/game/export/{game_id}",
+                        params={"moves": "true", "clocks": "false", "evals": "false", "opening": "false"},
+                        headers={"Accept": "application/json"}, timeout=15)
+        if r.status_code != 200:
+            return None
+        b = chess.Board()
+        out = []
+        for san in (r.json().get("moves") or "").split():
+            mv = b.parse_san(san)
+            out.append(mv.uci())
+            b.push(mv)
+        return out
+    except Exception as e:
+        print(f"[move] couldn't read the game from Lichess: {e}")
+        return None
+
+
+def _send(game_id: str, uci: str, offer_draw: bool) -> tuple:
+    """(ok, error text) for one move request."""
+    if session is None:
+        return False, "no Lichess session"
+    try:
+        r = session.post(f"https://lichess.org/api/bot/game/{game_id}/move/{uci}",
+                         params={"offeringDraw": "true"} if offer_draw else None, timeout=15)
+        return r.status_code == 200, f"HTTP {r.status_code}: {r.text[:160]}"
+    except Exception as e:
+        return False, str(e)
+
+
+def make_move_on_board(board, game_id, chosen_move_uci, offer_draw=False) -> bool:
+    """Send a move; True when Lichess has it. Never sends a move twice: after a
+    failed request it reads the game back from Lichess and checks whether the move
+    went through anyway (or whether it is no longer the bot's turn)."""
+    mine = [m.uci() for m in board.move_stack]
+    for attempt in range(3):
+        ok, err = _send(game_id, chosen_move_uci, offer_draw)
+        if ok:
             board.push_uci(chosen_move_uci)
-            return
-        client.bots.make_move(game_id, chosen_move_uci)
-    except ResponseError as e:
-        print(f"Could not make move {chosen_move_uci}: {e}; retrying...")
-        raise
-    except HTTPError as e:
-        print(f"Lichess returned error: {e}. Won't retry, moving on to the next game!")
-        return
-    board.push_uci(chosen_move_uci)
+            return True
+        print(f"[move] {chosen_move_uci}{' (with draw offer)' if offer_draw else ''} rejected: {err}")
+        if offer_draw:
+            offer_draw = False  # Lichess may refuse the offer itself; send the plain move next
+        live = lichess_moves(game_id)
+        if live is not None:
+            if live[:len(mine) + 1] == mine + [chosen_move_uci]:
+                board.push_uci(chosen_move_uci)  # it went through after all
+                return True
+            if len(live) != len(mine):
+                print(f"[move] Lichess is at a different move ({len(live)} vs {len(mine)} half-moves); waiting for the next update")
+                return False
+        time.sleep(1 + attempt)
+    return False
 
 ###############################################
 #   Core Bot Logic
@@ -199,6 +241,9 @@ DRAW_ACCEPT_LOSING_CP = int(os.getenv("DRAW_ACCEPT_LOSING_CP", "-300"))
 DRAW_OFFER_MOVES = int(os.getenv("DRAW_OFFER_MOVES", "10"))
 DRAW_OFFER_CP = int(os.getenv("DRAW_OFFER_CP", "25"))
 DRAW_OFFER_MIN_MOVE = int(os.getenv("DRAW_OFFER_MIN_MOVE", "30"))
+# ...and only when nothing is happening: no capture or pawn move for this many moves
+DRAW_QUIET_MOVES = int(os.getenv("DRAW_QUIET_MOVES", "10"))
+DRAW_OFFER_GAP = int(os.getenv("DRAW_OFFER_GAP", "20"))  # moves to wait after you decline
 
 # Resigning: when the bot's full-strength eval stays at or below RESIGN_CP for
 # RESIGN_MOVES of its moves in a row AND the win is easy for a human: you have a
@@ -346,6 +391,17 @@ def play_game(game_id, bot_profile: BotProfile):
         # Each game works on its own copy of the settings, narrowed to ONE opening.
         bot_profile = dataclasses.replace(bot_profile)
         bot_profile.determine_color_and_opp_rating(start)
+        tinfo = tournament.game_info(game_id)
+        if tinfo:
+            style_note = tournament_styles.apply_style(bot_profile, tinfo)
+            print(f"[tournament] {tinfo['label']} game {tinfo['number']}: {style_note}")
+            try:
+                client.bots.post_message(
+                    game_id, f"{tinfo['label']} - Game {tinfo['number']} - {tournament.STYLES[tinfo['style']]['name']}. "
+                             f"Score: You {tinfo['score'].replace('-', ' - ')} Bot. First to "
+                             f"{tournament.WINS_NEEDED} Wins. Tournament Rules: No Coach, No Commands. Good Luck!")
+            except Exception:
+                pass
         start_moves = start.get("state", {}).get("moves", "").split()
         # When the bot is Black and the game hasn't started, wait for your first
         # move so the opening it picks actually fits it.
@@ -501,25 +557,66 @@ def play_game(game_id, bot_profile: BotProfile):
             if drill or board.fullmove_number < DRAW_OFFER_MIN_MOVE:
                 return False
             last = draw_state["last_offer"]
-            if draw_state["level_streak"] >= DRAW_OFFER_MOVES and (last is None or board.fullmove_number - last >= 10):
+            quiet = board.halfmove_clock >= 2 * DRAW_QUIET_MOVES  # no capture / pawn move lately
+            if (draw_state["level_streak"] >= DRAW_OFFER_MOVES and quiet
+                    and (last is None or board.fullmove_number - last >= DRAW_OFFER_GAP)):
                 draw_state["last_offer"] = board.fullmove_number
                 return True
             return False
 
+        move_lock = threading.Lock()
+
+        def retry_after_failed_send():
+            """A move couldn't be sent and Lichess won't send another update while
+            it waits for us: try again from Lichess's own copy of the game."""
+            draw_state["retrying"] = True
+            try:
+                _retry_loop()
+            finally:
+                draw_state["retrying"] = False
+
+        def _retry_loop():
+            for wait in [5] * 24:  # every 5 seconds, for up to 2 minutes
+                time.sleep(wait)
+                live = lichess_moves(game_id)
+                if live is None:
+                    continue
+                b = chess.Board()
+                for u in live:
+                    b.push_uci(u)
+                if b.is_game_over() or b.turn != bot_profile.our_color:
+                    return
+                if draw_state.get("moved_at") == len(b.move_stack):
+                    return  # the main loop already moved
+                print(f"[move] retrying after a failed send (half-move {len(b.move_stack)})")
+                bot_move(b)
+                if draw_state.get("moved_at") == len(b.move_stack):
+                    return
+
         def bot_move(board):
+            with move_lock:
+                _bot_move(board)
+
+        def _bot_move(board):
+            if draw_state.get("moved_at") == len(board.move_stack):
+                return  # already moved from this position
             if draw_state["resigned"] or maybe_resign(board):
                 return
             chosen = lichess_openings_explorer.get_book_move(board, bot_profile)
             source = "book"
             if (chosen and getattr(bot_profile, "sideline", False) and not sideline_info["used"]
                     and not getattr(bot_profile, "main_line_only", False)
-                    and random.random() < SIDELINE_CHANCE):
+                    and random.random() < (getattr(bot_profile, "sideline_chance", None) or SIDELINE_CHANCE)):
                 alt = pick_sideline(board, chosen, coach_, bot_profile)
                 if alt:
                     sideline_info["used"] = coach.move_label(board, chess.Move.from_uci(alt))
                     chosen, source = alt, "sideline"
             if not chosen:
-                chosen = strength.choose_move(engine, board, settings)
+                chosen = None
+                if getattr(bot_profile, "aggressive", False) and settings.limit_strength is not None \
+                        and settings.random_move_prob == 0:
+                    chosen = tournament_styles.aggressive_move(engine, board, settings.move_time)
+                chosen = chosen or strength.choose_move(engine, board, settings)
                 source = "engine"
                 if not sideline_info.get("engine_notified"):
                     sideline_info["engine_notified"] = True
@@ -534,7 +631,17 @@ def play_game(game_id, bot_profile: BotProfile):
                                    f" - I'm Playing Stockfish From Here.")
             track_level(board)
             offer = source == "engine" and want_to_offer_draw(board)
-            make_move_on_board(board, game_id, chosen, offer_draw=offer)
+            draw_state["moved_at"] = len(board.move_stack)
+            try:
+                sent = make_move_on_board(board, game_id, chosen, offer_draw=offer)
+            except Exception as e:  # never let one failed request end the game
+                print(f"[move] could not send {chosen}: {e}")
+                sent = False
+            if not sent:
+                draw_state["moved_at"] = None
+                if not draw_state.get("retrying"):
+                    threading.Thread(target=retry_after_failed_send, daemon=True).start()
+                return
             if offer:
                 try:
                     client.bots.post_message(game_id, "This Endgame Is Level - I'm Offering a Draw (Press \u00bd to Accept).")
@@ -605,6 +712,11 @@ def play_game(game_id, bot_profile: BotProfile):
                     continue  # the game ends; wait for the final state
 
             if board.turn == bot_profile.our_color:
+                # Lichess also sends a game state for draw offers / declines and clock
+                # updates. If the bot already moved from this exact position, its move is
+                # just not echoed back yet: don't move twice (that caused retry errors).
+                if draw_state.get("moved_at") == len(board.move_stack):
+                    continue
                 if defer_line:
                     defer_line = False
                     pick_line([m.uci() for m in board.move_stack])
@@ -621,6 +733,8 @@ def play_game(game_id, bot_profile: BotProfile):
 
         # ---- update the saved strength rating ----
         score = strength.score_for_player(status, winner, user_color_name)
+        if len(board.move_stack) < 2:
+            score = None  # ended before both sides moved: treated as aborted, never recorded
         allowed = bot_profile.normalized_allowed_username()
 
         # ---- rating update first, so the log can show the change ----
@@ -658,6 +772,8 @@ def play_game(game_id, bot_profile: BotProfile):
                     "sideline": sideline_info["used"],
                     "bot_played_at": settings.rating,
                     "bot_rating_after": rating_after,
+                    "tournament": ({"id": tinfo["id"], "label": tinfo["label"], "number": tinfo["number"],
+                                    "style": tinfo["style"]} if tinfo else None),
                     # rating before the game = the bot's estimate of your strength
                     "expected": round(analysis_stats.expected_score(base_rating, settings.rating), 3),
                     "eval12": coach_.eval_at_ply(24),
@@ -666,6 +782,24 @@ def play_game(game_id, bot_profile: BotProfile):
                 })
             except Exception as e:
                 print(f"[log] couldn't record game: {e}")
+
+        # ---- tournament standing ----
+        if tinfo:
+            try:
+                t = tournament.record(game_id, score, coach_._opening_name([m.uci() for m in board.move_stack])
+                                      if coach_ is not None else "")
+                if t and score is not None:
+                    if t.get("winner") == "you":
+                        msg = f"{tinfo['label']}: You Win {t['you']} - {t['bot']}! A New Trophy for Your Cabinet."
+                    elif t.get("winner") == "bot":
+                        msg = f"{tinfo['label']}: I Win {t['bot']} - {t['you']}. Start a New Tournament for Revenge!"
+                    else:
+                        msg = (f"{tinfo['label']}: You {t['you']} - {t['bot']} Bot"
+                               + (f" ({t['draws']} Draws)" if t["draws"] else "")
+                               + ". Next Game From the Tournament Page.")
+                    client.bots.post_message(game_id, msg)
+            except Exception as e:
+                print(f"[tournament] couldn't record game: {e}")
     finally:
         if coach_ is not None:
             coach_.close()
@@ -745,7 +879,8 @@ def resume_ongoing_games(bot_profile: BotProfile, on_game_start=None) -> None:
         _play_game_guarded(game_id, bot_profile, on_game_start)
 
 
-def create_challenge(username: str, color: str) -> Optional[str]:
+def create_challenge(username: str, color: str, minutes: Optional[float] = None,
+                     increment: Optional[int] = None, want_id: bool = False):
     """Send a challenge to ``username`` using the Lichess API.
 
     ``color`` is the colour the *human* wants to play, matching the "You play
@@ -760,15 +895,32 @@ def create_challenge(username: str, color: str) -> Optional[str]:
     data = {
         "rated": "false",
         # Default 45+30; override with CLOCK_MINUTES / CLOCK_INCREMENT in .env
-        "clock.limit": int(float(os.getenv("CLOCK_MINUTES", "45")) * 60),
-        "clock.increment": int(os.getenv("CLOCK_INCREMENT", "30")),
+        "clock.limit": int((minutes if minutes is not None else float(os.getenv("CLOCK_MINUTES", "45"))) * 60),
+        "clock.increment": increment if increment is not None else int(os.getenv("CLOCK_INCREMENT", "30")),
         "color": bot_color,
     }
     resp = requests.post(url, headers=headers, data=data)
     if resp.status_code not in (200, 201):
         return None
     json_data = resp.json()
-    return json_data.get("url", {})
+    ch = json_data.get("challenge") if isinstance(json_data.get("challenge"), dict) else json_data
+    if want_id:
+        return ch.get("id"), ch.get("url") or json_data.get("url")
+    return ch.get("url") or json_data.get("url", {})
+
+
+def create_tournament_challenge(username: str):
+    """Challenge for the active tournament's next game (30+0, alternating colours).
+    Returns (url, user_color) or (None, reason)."""
+    t = tournament.active()
+    if not t:
+        return None, "No Active Tournament"
+    color = tournament.next_user_color(t)
+    res = create_challenge(username, color, tournament.CLOCK_MINUTES, tournament.CLOCK_INCREMENT, want_id=True)
+    if not res or not res[0]:
+        return None, "Lichess Did Not Accept the Challenge"
+    tournament.set_pending(res[0], color)
+    return res[1], color
 
 
 def handle_events(
@@ -814,6 +966,16 @@ def handle_events(
             # Keep your Setup colour: a Lichess rematch swaps colours, so a
             # challenge with the wrong colour is declined and replaced at once
             # by a fresh challenge from the bot with the right colours.
+            # A Lichess "Rematch" of a tournament game becomes the next tournament game.
+            if tournament.is_rematch_of_tournament_game(challenge):
+                try:
+                    client.bots.decline_challenge(challenge_id)
+                except ResponseError as e:
+                    print(f"Could not decline rematch - {e}")
+                url, info = create_tournament_challenge(challenger_id)
+                print(f"[tournament] rematch -> next tournament game ({info}): {url}")
+                continue
+
             want = (bot_profile.preferred_color or "random").lower()
             their = (challenge.get("finalColor") or challenge.get("color") or "").lower()
             if want in ("white", "black") and their in ("white", "black") and their != want:

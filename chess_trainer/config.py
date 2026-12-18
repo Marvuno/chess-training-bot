@@ -45,7 +45,7 @@ def data_path(name: str, env: Optional[str] = None) -> str:
 
 
 DATA_FILES = ("opening_book.json", "opening_book_deepened.json", "bot_strength.json", "training_log.json",
-              "my_games.json", "lichess_db_cache.json", "repertoire.json", "game_reviews.json")
+              "my_games.json", "lichess_db_cache.json", "repertoire.json", "game_reviews.json", "tournaments.json")
 
 
 def migrate_data() -> None:

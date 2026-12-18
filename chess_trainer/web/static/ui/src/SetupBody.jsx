@@ -188,15 +188,21 @@ function TopLines({ top, ctx, filter }) {
 }
 
 // Saved lines and recently drilled lines, one click to tick.
-function MyRepertoire({ pinned, ctx }) {
+function MyRepertoire({ pinned, ctx, onRemove }) {
   if (!pinned.length) return null;
   return (
     <div style={{ marginBottom: 12 }}>
       <div className="sub-label" style={{ marginBottom: 4 }}>My Repertoire</div>
       <div className="tree" style={{ maxHeight: 220 }}>
         {pinned.map((o) => (
-          <LineRow key={o.path.join("-")} item={{ ...o, moves: o.moves || numbered(play(o.path).sans) }}
-                   label={o.name || "Custom Line"} ctx={ctx} />
+          <div key={o.path.join("-")} style={{ display: "flex", alignItems: "center" }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <LineRow item={{ ...o, moves: o.moves || numbered(play(o.path).sans) }}
+                       label={o.name || "Custom Line"} ctx={ctx} />
+            </div>
+            <button type="button" className="chip-x" title="Remove From My Repertoire"
+                    aria-label="Remove From My Repertoire" onClick={() => onRemove(o)}>&times;</button>
+          </div>
         ))}
       </div>
     </div>
@@ -265,16 +271,24 @@ export default function SetupBody({ initial }) {
   const [hoverLabel, setHoverLabel] = useState(null);
   const onHover = useCallback((path, name) => { setHover(path); setHoverLabel(name || null); }, []);
   const ctx = { selected, expandedPaths, hover, onToggle, onHover, showUci };
+  const [removed, setRemoved] = useState([]);
+  const removeFromRepertoire = (o) => {
+    setRemoved((r) => [...r, o.path]);
+    setSelected((sel) => sel.filter((x) => !samePath(x.path, o.path)));
+    fetch("/api/repertoire/remove", { method: "POST", headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ path: o.path }) }).catch(() => {});
+  };
   const pinned = useMemo(() => {
     const out = [];
     const add = (l, isRecent) => {
-      if (l && l.path && l.path.length && !out.some((o) => samePath(o.path, l.path))) out.push({ ...l, recent: isRecent });
+      if (l && l.path && l.path.length && !out.some((o) => samePath(o.path, l.path))
+          && !removed.some((p) => samePath(p, l.path))) out.push({ ...l, recent: isRecent });
     };
     saved.forEach((l) => add(l, false));
     selected.forEach((l) => add(l, false));
     recent.forEach((l) => add(l, true));
     return out;
-  }, [selected]);
+  }, [selected, removed]);
 
   const view = useMemo(() => play(hover), [hover]);
   const hoverName = useMemo(() => {
@@ -300,7 +314,7 @@ export default function SetupBody({ initial }) {
             </span>
           </div>
 
-          <MyRepertoire pinned={pinned} ctx={ctx} />
+          <MyRepertoire pinned={pinned} ctx={ctx} onRemove={removeFromRepertoire} />
 
           <input
             className="input"
@@ -320,7 +334,7 @@ export default function SetupBody({ initial }) {
           )}
 
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", margin: "14px 0 8px" }}>
-            <div className="sides" style={{ maxWidth: 300, flex: "1 1 260px" }}>
+            <div className="sides" style={{ flex: "1 1 100%", whiteSpace: "nowrap" }}>
               {[["simple", "Top 100 Lines"], ["tree", "Full Move Tree"]].map(([v, l]) => (
                 <label key={v} className={listMode === v ? "side-opt is-on" : "side-opt"}>
                   <input type="radio" checked={listMode === v} onChange={() => setListMode(v)} />{l}
@@ -328,7 +342,7 @@ export default function SetupBody({ initial }) {
               ))}
             </div>
             {listMode === "simple" && (
-              <div className="sides" style={{ maxWidth: 330, flex: "1 1 300px", gridTemplateColumns: "repeat(3, 1fr)" }}>
+              <div className="sides" style={{ flex: "1 1 100%", whiteSpace: "nowrap", gridTemplateColumns: "repeat(3, 1fr)" }}>
                 {[["all", "All"], ["white", "White's Choice"], ["black", "Black's Choice"]].map(([v, l]) => (
                   <label key={v} className={filter === v ? "side-opt is-on" : "side-opt"}>
                     <input type="radio" checked={filter === v} onChange={() => setFilter(v)} />{l}
@@ -357,7 +371,7 @@ export default function SetupBody({ initial }) {
         </section>
 
         <section className="panel">
-          <h2 className="panel-title" style={{ marginBottom: 11.2 }}>Selected lines</h2>
+          <h2 className="panel-title" style={{ marginBottom: 11.2 }}>Selected Lines</h2>
           {selected.length > 0 ? (
             <div className="chips">
               {selected.map((o) => (
@@ -400,7 +414,7 @@ export default function SetupBody({ initial }) {
         </section>
 
         <section className="panel">
-          <h2 className="panel-title" style={{ marginBottom: 11.2 }}>Training mode</h2>
+          <h2 className="panel-title" style={{ marginBottom: 11.2 }}>Training Mode</h2>
           <label className="checkline">
             <input type="checkbox" name="coach" value="1" checked={coach}
                    onChange={(e) => setCoach(e.target.checked)} />
@@ -481,7 +495,7 @@ export default function SetupBody({ initial }) {
 
         <section className="panel">
           <div className="panel-head">
-            <h2 className="panel-title">Line preview</h2>
+            <h2 className="panel-title">Line Preview</h2>
             <span className="panel-note">
               {hover.length % 2 === 0 ? "White to Move" : "Black to Move"}
             </span>

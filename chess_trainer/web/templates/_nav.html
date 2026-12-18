@@ -1,0 +1,9 @@
+{% set p = request.path %}
+<nav class="topnav" aria-label="Main">
+  <a class="topnav-brand" href="/"><img src="/static/pieces/wN.svg" alt="">Chess Training Bot</a>
+  <a class="nav {{ 'is-on' if p == '/' }}" href="/">Play</a>
+  <a class="nav {{ 'is-on' if p.startswith('/drill') }}" href="/drill">Line Trainer</a>
+  <a class="nav {{ 'is-on' if p.startswith('/review') }}" href="/review">Game Review</a>
+  <a class="nav {{ 'is-on' if p.startswith('/report') }}" href="/report">Report Card</a>
+  <a class="nav {{ 'is-on' if p.startswith('/tournament') }}" href="/tournament">Tournament</a>
+</nav>

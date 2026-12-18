@@ -121,6 +121,22 @@ def _index() -> dict:
         return _CACHE[key]
 
 
+def name_for_path(path: List[str]) -> Optional[str]:
+    """'Scotch Game: Göring Gambit (Move 7)' for a position inside a named opening."""
+    from opening_book import query_db as db
+    trie = _book()
+    node, name, at = trie, None, 0
+    for i, u in enumerate(path):
+        node = (node.get("children") or {}).get(u)
+        if node is None:
+            break
+        if node.get("opening_name"):
+            name, at = node["opening_name"], i + 1
+    if not name:
+        return None
+    return name if at == len(path) else f"{name} (Move {len(path) // 2 + 1})"
+
+
 def top_lines(limit: int = TOP_LINES) -> dict:
     """Browse list: the most popular specific lines - every named variation or
     sub-variation at least MIN_LINE_PLIES deep ("Scotch Game: Göring Gambit",

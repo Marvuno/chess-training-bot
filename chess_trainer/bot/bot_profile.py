@@ -46,6 +46,11 @@ class BotProfile:
     sideline: bool = True    # occasionally play an offbeat move (club-level or rare master)
     main_line_only: bool = False  # bot always plays the most-played book move
     coach: bool = True       # in-game chat coach (mistakes, opening slips); stats are kept either way
+    # set per game by tournament styles (bot/tournament_styles.py)
+    serious: bool = False                     # tournament rules: no coach, no chat commands
+    sideline_chance: Optional[float] = None   # overrides SIDELINE_CHANCE
+    weak_steer: Optional[float] = None        # overrides WEAK_SPOT_STEER
+    aggressive: bool = False                  # forcing moves when they cost almost nothing
     game_line: List[str] = field(default_factory=list)  # this game's chosen opening (moves)
 
     def get_openings_choice_from_user(self) -> None:

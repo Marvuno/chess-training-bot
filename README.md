@@ -74,7 +74,7 @@ To stop the app, close the black window.
   Openings where you have **weak spots** appear first, with a red "Weak" badge.
 - **Top 100 Lines:** the 100 most-played specific lines. Filter by **White's Choice** (lines White steers into, like the Göring Gambit or Alapin) or **Black's Choice** (defences like the Najdorf or the Caro-Kann Advance).
 - **Full Move Tree:** browse move by move, if you'd rather.
-- **My Repertoire** (at the top): your saved picks and the lines you recently drilled, one click to tick.
+- **My Repertoire** (at the top): your saved picks and the lines you recently drilled, one click to tick. Click **×** next to a line to remove it. Positions you drilled from Prep Priorities are named after their opening, e.g. "Italian Game: Giuoco Piano (Move 5)".
 
 Tick one or more lines. Hover over a line to see it on the board. **If you tick nothing**, the bot picks a popular opening for you each game.
 
@@ -96,7 +96,7 @@ Click **Start Challenge**. A challenge appears on Lichess (in your normal accoun
   - in an endgame that has stayed level for about 5 moves; or
   - when it is clearly losing.
 
-  A level middlegame is declined ("Still Plenty to Play For"). In an endgame that has stayed level for about 10 moves, the bot offers a draw itself; press ½ to accept.
+  A level middlegame is declined ("Still Plenty to Play For"). The bot offers a draw itself only in a level endgame where nothing is happening: no capture or pawn move for about 10 moves. If you decline, it waits about 20 moves before offering again.
 - **Resigning:** when the bot is hopelessly lost (about −10 or a forced mate, for 3 moves in a row), it resigns with "I Resign – Well Played!", but only if the win is easy for you: you have a queen, a rook or pawns. Tricky mates such as bishop + knight are played out, so you have to prove them.
 - Type **`--best`** in the chat for the top 3 moves in the position, with reasons. Type **`--help`** for the commands.
 - Time control is 45+30 by default (`CLOCK_MINUTES` / `CLOCK_INCREMENT` in `.env`). Games are unrated.
@@ -108,7 +108,7 @@ You don't set the strength. The bot has its own rating that moves after every ga
 
 ## 4. Line Trainer (memorise lines)
 
-Click **Line Trainer** on the Setup page, or go to http://localhost:8000/drill.
+Click **Line Trainer** in the top menu, or go to http://localhost:8000/drill.
 
 1. Pick an opening (your weak openings are listed first), your side, and how deep to drill (move 6 to 12).
 2. Choose who the opponent plays like:
@@ -129,11 +129,11 @@ Mistakes you make here become **weak spots**, just like in bot games.
 
 ## 5. Game Review (find the turning points)
 
-Click **Game Review** on the Setup page, or go to http://localhost:8000/review. Pick any bot game or imported Lichess game, or click **Review** next to a game on the Report Card.
+Click **Game Review** in the top menu, or go to http://localhost:8000/review. Pick any bot game or imported Lichess game, or click **Review** next to a game on the Report Card.
 
 The app downloads the full game from Lichess and checks every move with Stockfish (10–20 seconds). You then get:
 - **A winning-chances graph** for the whole game, with the key moments marked. Click anywhere on it to jump there.
-- **Key Moments:** your blunders and mistakes, missed wins, moments where your opponent erred and you didn't punish it, and "only moves" you found. The biggest swing is marked as the **Turning Point**.
+- **Key Moments:** your blunders and mistakes, missed wins, moments where your opponent erred and you didn't punish it, and "only moves" you found. Only quiet only moves count: captures, recaptures, checks, getting out of check and moves in the middle of an exchange are skipped, because they are usually obvious. The biggest swing is marked as the **Turning Point**.
 - **For each moment:** what went wrong, the better move and why, and a **How to Think** tip for next time.
 - **Show Best Line / Show What Happens After Your Move:** step through either line on the board.
 
@@ -146,15 +146,37 @@ Stockfish decides every move and evaluation; the AI only explains them. Any expl
 
 The board shows arrows: green for the best move, red for your move, blue for theirs. Moves make a sound as you step forward (turn it off with **Move Sounds**), and an eval bar beside the board shows who is better. Use the ← → keys to step through the game. Each review is saved, so opening it again is instant.
 
-## 6. Weak spots
+## 6. Tournament (first to 3 wins)
+
+Click **Tournament** in the top menu. Choose an opponent style and press **Start Tournament**:
+
+| Style | How it plays |
+|---|---|
+| **Standard AI** | The most-played master moves: a mainstream opening each game, by the book |
+| **Drilled AI** | Has studied you: aims for the openings and positions you handle worst (your weak spots and weakest Lichess openings), and tests you with a sound sideline nearly every game |
+| **Fixed AI** | Always the one opening you choose, with both colours; normal play once you leave the book |
+| **Aggressive AI** | Gambits and sharp lines; prefers checks, captures and attacks when they cost almost nothing |
+
+The rules:
+- First to **3 wins**; draws are recorded but don't count.
+- Every game is **30+0**, and **colours alternate**.
+- **No in-game coach and no chat commands**: tournament games are for serious play.
+- The bot's rating keeps adjusting after every game, as usual.
+- **Pause any time:** play one game today and the next one next week. Press **Play Next Game** whenever you're ready, or press Rematch on Lichess.
+- A game aborted before both sides moved doesn't count for anything.
+- Tournament games are also saved with your normal bot games, marked "Tournament #N, Game X" on the Report Card.
+
+Win a tournament and a trophy goes into your **Trophy Cabinet**. Lost and abandoned tournaments are listed under History.
+
+## 7. Weak spots
 
 Whenever you play the wrong move in a book position (in a bot game, in the Line Trainer, or in your imported Lichess games), that position becomes a **weak spot**. The bot and the Line Trainer then steer you back into those positions. After you get a weak spot right **3 times in a row**, it counts as mastered.
 
 ---
 
-## 7. Report card
+## 8. Report card
 
-Click **Opening Report Card** on the Setup page, or go to http://localhost:8000/report.
+Click **Report Card** in the top menu, or go to http://localhost:8000/report.
 
 - **Import My Lichess Games:** downloads your blitz, rapid and classical games against humans and analyses them. The first import of a few thousand games takes a while. The black window shows progress, and you can keep training meanwhile.
 - **Per opening**, for your real games (with a White/Black filter) and separately for your bot games, the report shows:
@@ -174,7 +196,7 @@ Click **Opening Report Card** on the Setup page, or go to http://localhost:8000/
 
 ---
 
-## 8. How the opening book grows
+## 9. How the opening book grows
 
 When you train an opening, the app automatically downloads deeper moves for it from the Lichess masters database in the background, once per opening (up to move 12 by default). After that, everything runs from your local file. Club moves are fetched only when needed and are cached.
 
@@ -185,7 +207,7 @@ DEEPEN.bat "Scotch Game: Scotch Gambit"
 
 ---
 
-## 9. Your personal files
+## 10. Your personal files
 
 Everything personal is kept in the **`data` folder**, plus your `.env` settings file. **Keep them when you update the program**, and don't share them unless you mean to. (If you used an older version, these files are moved into `data` automatically the first time you start the app.)
 
@@ -199,6 +221,7 @@ Everything personal is kept in the **`data` folder**, plus your `.env` settings 
 | `data/lichess_db_cache.json` | Saved club moves |
 | `data/repertoire.json` | Your saved picks, colour and modes |
 | `data/game_reviews.json` | Your saved game reviews |
+| `data/tournaments.json` | Your tournaments and trophies |
 
 ### Updating to a new version
 Close the app, then in PowerShell (change the two paths if yours differ):
@@ -223,7 +246,9 @@ Add any of these to `.env` only if you want to change the default.
 | `DRAW_ACCEPT_CP` / `DRAW_ACCEPT_LEVEL_MOVES` | 50 / 5 | The bot accepts your draw offer in an endgame within ±0.5 that has stayed level this many moves |
 | `DRAW_ACCEPT_LOSING_CP` | -300 | ...or when it is this far behind (centipawns) |
 | `RESIGN` / `RESIGN_CP` / `RESIGN_MOVES` | on / -1000 / 3 | The bot resigns at this eval (centipawns, -1000 = -10) held for this many moves; `off` = never resigns |
+| `TOURNAMENT_WINS` / `TOURNAMENT_CLOCK_MINUTES` / `TOURNAMENT_CLOCK_INCREMENT` | 3 / 30 / 0 | Tournament format: wins needed and time control |
 | `DRAW_OFFER_MOVES` / `DRAW_OFFER_CP` | 10 / 25 | The bot offers a draw after this many level endgame moves (within ±0.25) |
+| `DRAW_QUIET_MOVES` / `DRAW_OFFER_GAP` | 10 / 20 | ...only after this many moves without a capture or pawn move, and waits this long after you decline |
 | `SIDELINE_CHANCE` | 0.12 | Bot games: chance per book move of a sideline (Sideline Mode) |
 | `DRILL_SIDELINE_CHANCE` | 0.25 | Line Trainer: same, per opponent move |
 | `WEAK_SPOT_STEER` | 0.75 | Bot games: how often the bot steers to your weak spots |
@@ -243,7 +268,7 @@ Add any of these to `.env` only if you want to change the default.
 
 ---
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 | Problem | Fix |
 |---|---|
@@ -252,6 +277,7 @@ Add any of these to `.env` only if you want to change the default.
 | The challenge never arrives | Check that `LICHESS_USERNAME` is your normal account, and that the black window is still open. |
 | The bot doesn't move | Look for error lines in the black window. If Stockfish isn't found, set `STOCKFISH_PATH` in `.env`. |
 | Chat symbols show as boxes | Add `COACH_EMOJI="off"` to `.env`. |
+| AI coach always says unavailable | Run `.venv\Scripts\python.exe scripts\check_gemini.py`. It tests your key and each model and shows Google's exact answer. |
 | Prep Priorities is empty | Import your games on the Report page, then click **Add Move Data**. |
 
 ---

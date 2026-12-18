@@ -42,6 +42,7 @@ data/                       ALL personal data (created by the app, git-ignored e
 scripts/
   build-frontend.js         npm run build / watch
   tidy_env.py               One-off tidy of an existing .env
+  check_gemini.py           Diagnoses the Gemini key/models (lists Flash models, one test call each)
 stockfish/                  Bundled Stockfish (Windows exe + source/wiki)
 tests/                      pytest tests for profile, openings, trie queries
 opening_book/               The opening-book library (independent of the web app)
@@ -60,6 +61,8 @@ chess_trainer/
     game_line.py            Picks the opening line for each game and announces it in chat
     strength.py             Self-calibrating bot rating (data/bot_strength.json) → Stockfish settings
     coach.py                In-game chat coach: move judgement, opening checks, --best / --help
+    tournament.py           Tournaments: first-to-3 matches, pending game, results, trophies (data/tournaments.json)
+    tournament_styles.py    The four tournament AI styles: profile set-up + aggressive move choice
   training/                 Learning your repertoire
     line_drill.py           Line Trainer backend: expected/accepted moves, opponent replies, arrows, prep priorities
     training_log.py         data/training_log.json: bot game records, weak spots, report builder
@@ -75,7 +78,8 @@ chess_trainer/
     club_db.py              Lichess player-database explorer (club-level moves), cached in data/
   web/                      The browser app
     ui.py                   Flask app + all routes; owns PROFILE (BotProfile) and the single event listener
-    templates/              Jinja pages: index (setup), drill, report, games, review, review_list, shared _style/_report_macros
+    templates/              Jinja pages: index (setup), drill, report, games, review, review_list, tournament;
+                            shared _style (design system + fonts), _nav (top navigation), _report_macros
     static/ui/src/          React: SetupBody.jsx, DrillBody.jsx, ReviewBody.jsx, index.jsx (mounts)
     static/ui/dist/         Built bundle.js (committed)
     static/pieces/          Cburnett SVG pieces (licence in README.txt there)
@@ -104,12 +108,14 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 | `GET/POST /api/review/<id>` | GET: status or saved review. POST (`{force}`): start the analysis in a background thread |
 | `POST /api/review/<id>/coach` | Re-run only the LLM coach for a saved review |
 | `POST /api/review/<id>/ask` | `{ply, question}`: Stockfish checks the moves named in the question, then the LLM answers (engine facts only without a key) |
+| `GET /tournament` | Tournament page: start (style choice), scoreboard, games, Trophy Cabinet, History |
+| `POST /tournament/start` / `/tournament/next` / `/tournament/abandon` | Start (`style`, `fixed_line` JSON), send the next game's challenge, abandon |
 | `POST /import` | Start importing the user's Lichess games in the background |
 
 ## Core behaviour
 
 ### Opening picker (Setup page: `SetupBody.jsx`, `opening_index.py`)
-- **My Repertoire** is pinned at the top. It lists the saved picks and the lines recently trained in the Line Trainer, one click to tick or untick.
+- **My Repertoire** is pinned at the top. It lists the saved picks and the lines recently trained in the Line Trainer, one click to tick or untick. The **×** button calls `POST /api/repertoire/remove` (`repertoire_store.remove`), which drops the line from both lists. Unnamed positions are labelled with `opening_index.name_for_path()` (the deepest named opening on the path, plus "(Move N)"), both when recorded and when displayed.
 - **Search box:**
   - Words in any order, ignoring accents and punctuation ("najdorf english", "goring", "queens gambit").
   - Moves, with or without move numbers ("e4 c5 Nf3 d6", "1.e4 e5 2.Nf3"). Move search returns the named openings at or beyond that position, plus the position itself as a custom line if it has no name.
@@ -151,13 +157,40 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
     - the bot is clearly lost (≤ `DRAW_ACCEPT_LOSING_CP`, −300).
 
     Otherwise it is **declined** with a chat line saying why: "Still Plenty to Play For", "I Still Have Chances", or "Level, but… Offer Again in a Few Moves". Uses `POST /api/bot/game/{id}/draw/yes|no` via `lichess_post()`.
-  - **The bot offers** with its move (`offeringDraw=true` on the move endpoint) once the level streak reaches `DRAW_OFFER_MOVES` (10), from move `DRAW_OFFER_MIN_MOVE` (30). It offers at most once every 10 moves. No draws in Drill mode.
+  - **The bot offers** with its move (`offeringDraw=true` on the move endpoint) when all of these hold:
+    - the level streak has reached `DRAW_OFFER_MOVES` (10);
+    - the position is quiet: no capture or pawn move for `DRAW_QUIET_MOVES` (10) moves (`halfmove_clock`);
+    - it's move `DRAW_OFFER_MIN_MOVE` (30) or later;
+    - it hasn't offered in the last `DRAW_OFFER_GAP` (20) moves.
+
+    No draws in Drill mode.
+- **Sending moves safely** (`make_move_on_board`):
+  - **Never twice from one position:** Lichess also sends game states for draw offers/declines and clock updates, which can arrive before the bot's own move is echoed back. `draw_state["moved_at"]` records the ply the bot last moved from, and the bot never moves again from that ply.
+  - **Verify instead of blind retries:** a move is POSTed directly (with `offeringDraw=true` when offering). If Lichess rejects the request, the bot reads the game back (`lichess_moves()`, `game/export`). If the move went through anyway (e.g. the move was played but the draw-offer part refused), it counts as sent. If Lichess is at a different move, the bot waits for the next update. Otherwise it resends once more as a plain move, up to 3 attempts.
+  - **Recovery:** if sending still fails, `retry_after_failed_send()` retries from Lichess's own copy every 5 seconds for up to 2 minutes, because Lichess sends no further update while it waits for the bot.
+  - **Why:** the old tenacity retry resent the same move and ended in a RetryError that left the game hanging until a reconnect.
+  - **Thread safety:** `bot_move` runs under a lock, since the retry thread and the event loop can both call it.
 - **Resigning** (`maybe_resign()`, before each bot move from move 15, not in Drill mode): the bot resigns when its full-strength eval is ≤ `RESIGN_CP` (−1000, i.e. −10) for `RESIGN_MOVES` (3) of its moves in a row **and** `easy_win_for()` says the user can win without special technique (they have a queen, rook or pawns). Hard technical mates (bishop + knight, two bishops, no pawns) are played out. It posts "I Resign - Well Played!" first. `RESIGN=off` disables it. Evals are cached per position (`bot_eval`), so draw tracking and resigning share one analysis per move.
 - **Leaving book.** A short chat line says when the book ended or the game left the chosen line, and that Stockfish is now playing.
 - **Strength** (`strength.py`)
   - The bot's rating lives in `bot_strength.json` and moves Elo-style after each rated game, with K = max(40, 400·0.8^games). The range is 400–3190.
   - At 1320 and above it uses `UCI_LimitStrength`/`UCI_Elo`. Below 1320 it uses Skill Level 0 plus a growing chance of random moves.
 - **End of game.** The rating is updated first, then the game is recorded in `training_log.json` with result, accuracy, mistakes+blunders, book exit, eval at move 12 and bot rating before/after.
+
+### Tournaments (`bot/tournament.py`, `bot/tournament_styles.py`)
+- **Format:** first to `TOURNAMENT_WINS` (3) wins, at `TOURNAMENT_CLOCK_MINUTES`+`TOURNAMENT_CLOCK_INCREMENT` (30+0). Draws are recorded but don't count. Colours alternate: game 1 is random, and aborted games don't flip the colour.
+- **Rating:** the bot's normal rating is used and keeps adjusting after every game.
+- **Serious rules:** `apply_style()` sets `profile.coach=False`, `drill=False` and `serious=True`. Coach chat is off, and `--best`/`--help` reply only "Commands Are Off in Tournament Games". Draw and resign logic is unchanged.
+- **Linking games:** "Play Next Game" calls `create_tournament_challenge()`, which challenges with `want_id=True` and stores the challenge id as `pending`; a Lichess game id equals the challenge id. `play_game` calls `tournament.game_info(game_id)` to detect a tournament game, applies the style, posts the standing, and at the end calls `tournament.record()`. A Lichess Rematch of the last tournament game (`rematchOf`) is declined and replaced by the next tournament challenge.
+- **Aborts:** games ending before both sides moved (`len(move_stack) < 2`, or an abort status) get score `None`. They never reach `training_log`, the rating or the tournament.
+- **Records:** tournament games are saved like any bot game in `training_log.json`, with a `tournament` field (`{id, label, number, style}`), shown as a pill on the report.
+- **Persistence:** one active tournament at a time, saved in `data/tournaments.json` (`active`, `finished`, `next_id`). It survives restarts; a resumed game is still matched through `pending`.
+- **Styles:**
+  - `standard`: `main_line_only` plus a popularity-weighted random opening.
+  - `fixed`: the chosen line both colours, with `main_line_only`.
+  - `drilled`: candidate lines from unmastered weak spots (`due_spots`) and the user's worst-scoring Lichess openings (`build_report`, ≥5 games, negative score diff). It also sets `weak_steer=1.0` and `sideline_chance=0.35` (one sound sideline nearly every game).
+  - `aggressive`: popular gambit/countergambit lines decided by the bot's side (Queen's Gambit excluded) and `sideline_chance=0.15`. Out of book (rating ≥1320 only), `aggressive_move()` picks the most forcing move (check > capture > king-zone pressure > pawn storm) among moves within 30cp of the engine's best.
+- **Profile fields used:** `serious`, `sideline_chance`, `weak_steer` (read by `weak_spot_move`) and `aggressive`.
 
 ### Chat coach (`coach.py`)
 - **All analysis is local.** The coach uses its own Stockfish instance (0.3s per move check, 1.0s for `--best`). Lichess is only called to post chat messages. Messages are packed into posts of 138 characters or fewer, sent 0.6s apart.
@@ -195,7 +228,7 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
   - `blunder` / `mistake`: the user's move dropped their winning chances by 30 / 20+ points.
   - `missed_win` tag: the user was at 75%+ and fell to 60% or below.
   - `missed_punish` tag: the opponent had just erred (+20) and the user's reply gave back 15+.
-  - `only_move`: the second-best move was 20+ points worse. Kept as "Found" when the user played it. Plain recaptures are skipped.
+  - `only_move`: the second-best move was 20+ points worse. Kept as "Found" when the user played it. Only QUIET moves count (`_is_quiet_only_move`): captures, checks, promotions, check escapes, moves right after an opponent capture (mid-exchange) and positions with 2 or fewer legal moves are skipped. `get_saved` applies the same filter to older saved reviews, so they need no re-analysis.
   - `opponent_error`: the opponent's move gained the user 25+ points.
   - `turning_point` tag: the biggest single swing of the game.
 - **Explanation:** each moment gets a deeper look (`REVIEW_DEEP_TIME`, 0.8s): the top 3 moves with lines and reasons, and the line after the played move. Text comes from rule-based facts reused from `coach.py` (`explain_move`, `describe_threat`, `move_label`), plus clock data when the user was low on time. Each moment has a "How to Think" tip.
@@ -271,6 +304,7 @@ All personal data lives in **`data/`** (`config.DATA_DIR`, overridable with `DAT
 | `lichess_db_cache.json` | Club-database explorer cache |
 | `repertoire.json` | Saved picks, recently drilled lines, colour and modes |
 | `game_reviews.json` | Saved Game Reviews |
+| `tournaments.json` | Active tournament, finished tournaments (trophies = won ones) |
 
 `.env` (token, keys, settings) is also personal and lives in the project root.
 
@@ -304,7 +338,9 @@ The user copies the new files over the project folder, so anything shipped overw
 | `DRILL_MOVES` | 12 | bot Drill mode |
 | `DRAW_ACCEPT_CP` / `DRAW_ACCEPT_LEVEL_MOVES` / `DRAW_ACCEPT_LOSING_CP` | 50 / 5 / -300 | bot accepts your draw offer |
 | `DRAW_OFFER_MOVES` / `DRAW_OFFER_CP` / `DRAW_OFFER_MIN_MOVE` | 10 / 25 / 30 | bot offers a draw itself |
+| `DRAW_QUIET_MOVES` / `DRAW_OFFER_GAP` | 10 / 20 | offer only after this many moves without capture/pawn move; wait this long after a decline |
 | `RESIGN` / `RESIGN_CP` / `RESIGN_MOVES` | on / -1000 / 3 | bot resigns hopeless positions you can win easily |
+| `TOURNAMENT_WINS` / `TOURNAMENT_CLOCK_MINUTES` / `TOURNAMENT_CLOCK_INCREMENT` | 3 / 30 / 0 | tournament format |
 | `SIDELINE_CHANCE` | 0.12 | bot Sideline mode |
 | `WEAK_SPOT_STEER` / `WEAK_SPOT_MASTERED` | 0.75 / 3 | bot games, weak spots |
 | `DRILL_WEAK_SPOT_STEER` / `DRILL_SIDELINE_CHANCE` | 0.30 / 0.25 | Line Trainer |
@@ -317,6 +353,17 @@ The user copies the new files over the project folder, so anything shipped overw
 | `DATA_DIR` and file overrides (`TRAINING_LOG_FILE`, `MY_GAMES_FILE`, `BOT_STRENGTH_FILE`, `LICHESS_DB_CACHE`, `REPERTOIRE_FILE`, `REVIEW_FILE`, `OPENING_BOOK_FILE`) | `data/…` | config.data_path |
 
 When adding a setting: give it a default in code, add it to this table and README's Advanced Settings, and to `ADVANCED` in `scripts/tidy_env.py`. Only add it to `.env_example` if most users will want to change it.
+
+## Visual design (`web/templates/_style.html`)
+- **Concept:** a chess club room at night. Baize-green ink background, walnut and maple board, brass fittings. Kept muted and low-contrast on purpose so it is easy on the eyes: no glows, flat buttons, soft text colour.
+- **Tokens:**
+  - colours: `--ink` #111a18, `--felt` #17221f / `--felt-2` #1b2824, `--maple` #d8d1c2 (text), `--brass` #b89b62 / `--brass-light` #d3bf94 (accent), `--sage` #8db39a (good), `--ember` #cf8173 (bad);
+  - board squares: `--square-light` #d6c7a3, `--square-dark` #8a6b50.
+  - type size: body 16px; no text smaller than 13px.
+  - The old `--color-*` names map onto these, so components keep working.
+- **Type:** Cormorant Garamond for headings, big numbers and the scoreboard; Manrope for body and buttons. Both are loaded from Google Fonts in `_style.html`. No uppercase labels.
+- **The one memorable element:** the masthead's faint checkerboard with a slow brass glint (`::after`, disabled under `prefers-reduced-motion`). The Tournament scoreboard and the Trophy Cabinet's brass trophies on a walnut shelf are the other showpieces.
+- **Navigation:** pages share `_nav.html` (top navigation, active page in brass). Per-page back buttons in `.masthead-meta` are hidden by CSS.
 
 ## Conventions to keep
 

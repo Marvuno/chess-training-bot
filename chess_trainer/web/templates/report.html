@@ -7,18 +7,15 @@
   <link rel="icon" href="/static/favicon.ico">
   <title>Opening Report Card - Chess Training Bot</title>
   {% if mg.state.running %}<meta http-equiv="refresh" content="5">{% endif %}
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
   {% include "_style.html" %}
   <style>
     .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 20px; }
-    .kpi-label { color: var(--color-neutral-500); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+    .kpi-label { color: var(--color-neutral-500); font-size: 13px;  }
     .kpi-value { font-size: 26px; font-weight: 500; margin-top: 4px; font-variant-numeric: tabular-nums; }
     .stack { display: grid; gap: 20px; }
-    table.rc { width: 100%; border-collapse: collapse; font-size: 13px; }
-    table.rc th { text-align: left; font-weight: 500; color: var(--color-neutral-500); font-size: 11px;
-                  text-transform: uppercase; letter-spacing: 0.06em;
+    table.rc { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+    table.rc th { text-align: left; font-weight: 500; color: var(--color-neutral-500); font-size: 13px;
+                  
                   padding: 8px 10px; border-bottom: 1px solid var(--color-divider); white-space: nowrap; }
     table.rc td { padding: 9px 10px; border-bottom: 1px solid var(--color-divider); vertical-align: top; }
     table.rc td.num, table.rc th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -26,7 +23,7 @@
     .bar { height: 7px; border-radius: 4px; background: var(--color-neutral-800); width: 140px; display: inline-block;
            vertical-align: middle; margin-left: 8px; overflow: hidden; }
     .bar > span { display: block; height: 100%; background: var(--color-accent); }
-    .pill { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px;
+    .pill { display: inline-block; font-size: 13px; padding: 1px 8px; border-radius: 999px;
             border: 1px solid var(--color-divider); color: var(--color-neutral-300); white-space: nowrap; }
     .pill.due { border-color: #e0666f; color: #f1a3a9; }
     .pill.ok { border-color: #5fd08b; color: #9fe3b8; }
@@ -37,18 +34,19 @@
     table.rc td.muted:first-child { white-space: nowrap; }
     .small-sample td { opacity: .45; }
     table.rc td:first-child a { white-space: nowrap; }
-    .imp-status { font-size: 13px; color: var(--color-neutral-300); margin: 4px 0 12px; }
+    .imp-status { font-size: 14.5px; color: var(--color-neutral-300); margin: 4px 0 12px; }
     .imp-status.bad { color: #f1a3a9; }
     table.rc td.cmp, table.rc th.cmp { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
     .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
     @media (max-width: 800px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .del-btn { background: none; border: 1px solid rgba(224,102,111,.5); color: #f1a3a9; border-radius: 6px;
-               padding: 1px 8px; font: inherit; font-size: 11.5px; cursor: pointer; }
+               padding: 1px 8px; font: inherit; font-size: 13px; cursor: pointer; }
     .del-btn:hover { background: rgba(224,102,111,.15); }
   </style>
 </head>
 <body>
   <div class="shell">
+    {% include "_nav.html" %}
     <header class="masthead">
       <div>
         <div class="masthead-title">Opening Report Card</div>
@@ -136,7 +134,7 @@
 
     <div class="stack">
       <section class="panel">
-        <h2 class="panel-title" style="margin-bottom:12px">By opening</h2>
+        <h2 class="panel-title" style="margin-bottom:12px">By Opening</h2>
         <div class="tbl-wrap"><table class="rc">
           <thead><tr>
             <th>Opening</th><th class="num">Games</th><th class="num">W / D / L</th><th class="num">Avg bot rating</th>
@@ -195,7 +193,7 @@
       </section>
 
       <section class="panel">
-        <h2 class="panel-title" style="margin-bottom:12px">Recent games</h2>
+        <h2 class="panel-title" style="margin-bottom:12px">Recent Games</h2>
         <div class="tbl-wrap"><table class="rc">
           <thead><tr><th>Date</th><th>Opening</th><th>You</th><th>Result</th><th class="num">Bot rating</th>
             <th class="cmp">Book Exit</th>
@@ -216,6 +214,7 @@
               <td class="cmp">{{ err4(g.errors) }}</td>
               <td class="cmp">{{ acc4(g.accuracy) }}</td>
               <td class="muted">
+                {% if g.tournament %}<a class="pill pill-brass" href="/tournament">{{ g.tournament.label }}, Game {{ g.tournament.number }}</a>{% endif %}
                 {% if g.drill %}<span class="pill">Drill</span>{% endif %}
                 {% if g.sideline %}<span class="pill">Sideline {{ g.sideline }}</span>{% endif %}
               </td>

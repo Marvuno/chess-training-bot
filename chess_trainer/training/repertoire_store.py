@@ -52,6 +52,16 @@ def save_setup(lines: List[dict], settings: dict) -> None:
         _save(data)
 
 
+def remove(path: List[str]) -> None:
+    """Take a line out of My Repertoire (saved picks and recently drilled)."""
+    path = [str(m) for m in (path or [])]
+    with _LOCK:
+        data = load()
+        data["lines"] = [l for l in data["lines"] if l.get("path") != path]
+        data["recent"] = [l for l in data["recent"] if l.get("path") != path]
+        _save(data)
+
+
 def add_recent(name: Optional[str], path: List[str]) -> None:
     line = _clean({"name": name, "path": path})
     if not line:

@@ -5,16 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="/static/favicon.ico">
   <title>Imported Games - Chess Training Bot</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
   {% include "_style.html" %}
   <style>
     .shell { max-width: 1440px; }
     .tbl-wrap { overflow-x: auto; }
-    table.rc { width: 100%; border-collapse: collapse; font-size: 13px; }
-    table.rc th { text-align: left; font-weight: 500; color: var(--color-neutral-500); font-size: 11px;
-                  text-transform: uppercase; letter-spacing: 0.06em; padding: 8px 10px;
+    table.rc { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+    table.rc th { text-align: left; font-weight: 500; color: var(--color-neutral-500); font-size: 13px;
+                   padding: 8px 10px;
                   border-bottom: 1px solid var(--color-divider); white-space: nowrap; }
     table.rc td { padding: 9px 10px; border-bottom: 1px solid var(--color-divider); vertical-align: top; }
     table.rc td.num, table.rc th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -24,12 +21,13 @@
     a { color: var(--color-accent-300); }
     .filters { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 14px; }
     .filters select { background: var(--color-neutral-900, #1c1e2b); color: inherit; border: 1px solid var(--color-divider);
-                      border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 13px; }
-    .pager { display: flex; gap: 10px; align-items: center; margin-top: 14px; font-size: 13px; }
+                      border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 14.5px; }
+    .pager { display: flex; gap: 10px; align-items: center; margin-top: 14px; font-size: 14.5px; }
   </style>
 </head>
 <body>
   <div class="shell">
+    {% include "_nav.html" %}
     <header class="masthead">
       <div>
         <div class="masthead-title">Imported Games</div>
