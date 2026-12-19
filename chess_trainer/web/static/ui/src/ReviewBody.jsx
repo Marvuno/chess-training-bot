@@ -77,7 +77,7 @@ function arrowPolygon(x1, y1, x2, y2, w) {
 }
 
 const KIND_COLOR = {
-  blunder: "#cf8173", mistake: "#d2a45f", only_move: "#8db39a", opponent_error: "#8aa6c8",
+  blunder: "#cf8173", mistake: "#d2a45f", only_move: "#8db39a", opponent_error: "#8aa6c8", drift: "#a99cc9",
 };
 
 function Board({ fen, flip, arrows = [], last }) {
@@ -164,6 +164,10 @@ function EvalGraph({ wp, moments, ply, onPick }) {
       </defs>
       <polygon points={`0,${H / 2} ${pts} ${W},${H / 2}`} fill="url(#wpFill)" />
       <polyline points={pts} fill="none" stroke="#d3bf94" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      {moments.filter((m) => m.kind === "drift").map((m) => (
+        <rect key={"d" + m.ply} x={x(m.ply)} y="0" width={Math.max(2, x(m.ply_end + 1) - x(m.ply))} height={H}
+              fill="rgba(169,156,201,0.14)" />
+      ))}
       <line x1={x(ply)} x2={x(ply)} y1="0" y2={H} stroke="rgba(255,255,255,0.6)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
       {moments.map((m) => (
         <circle key={m.ply} cx={x(m.ply + 1)} cy={y(wp[m.ply + 1])} r="5" fill={KIND_COLOR[m.kind] || "#fff"}
@@ -185,7 +189,6 @@ export default function ReviewBody({ initial }) {
   const [line, setLine] = useState(null);           // {moves:[{san,fen,uci}], idx, title}
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState(null);       // {text, busy, ply}
-  const [showFacts, setShowFacts] = useState(false);
   const [coachBusy, setCoachBusy] = useState(false);
   const [sound, setSound] = useState(soundPref());
   const toggleSound = (on) => { setSound(on); try { localStorage.setItem("reviewSound", on ? "on" : "off"); } catch (e) { /* ignore */ } };
@@ -309,7 +312,7 @@ export default function ReviewBody({ initial }) {
           <div className="panel-head">
             <h2 className="panel-title">{rv.opening || "Game"}</h2>
             <span className="panel-note">
-              {rv.opponent ? `Vs ${rv.opponent}` : ""}{result ? ` · ${result}` : ""}{" · "}
+              {rv.opponent ? `Vs ${rv.opponent}${rv.engine ? ` (${rv.engine})` : ""}` : ""}{result ? ` · ${result}` : ""}{" · "}
               <a href={rv.url} target="_blank" rel="noopener">Open on Lichess</a>
             </span>
           </div>
@@ -325,6 +328,7 @@ export default function ReviewBody({ initial }) {
             <span><b style={{ color: KIND_COLOR.only_move }}>{s.only_found}</b> Only Moves Found</span>
             <span><b>{s.time_trouble}</b> In Time Trouble</span>
             <span><b style={{ color: KIND_COLOR.opponent_error }}>{s.opponent_errors}</b> Opponent Errors</span>
+            {s.drifts > 0 && <span><b style={{ color: KIND_COLOR.drift }}>{s.drifts}</b> Slow Slide{s.drifts === 1 ? "" : "s"}</span>}
           </div>
           {llm && llm.lesson && (
             <div className="coach-box"><b>Coach&rsquo;s Summary:</b> {llm.lesson}
@@ -371,22 +375,14 @@ export default function ReviewBody({ initial }) {
               </div>
               {sel === i && (
                 <div className="moment-body">
-                  {llm && llm.moments[String(m.ply)] ? (
-                    <>
-                      <p>{llm.moments[String(m.ply)].coach}</p>
-                      {llm.moments[String(m.ply)].plan && <p><b>Direction:</b> {llm.moments[String(m.ply)].plan}</p>}
-                      {llm.moments[String(m.ply)].think && <p className="think">How to Think: {llm.moments[String(m.ply)].think}</p>}
-                      <button className="btn btn-ghost" style={{ padding: "2px 0" }}
-                              onClick={(e) => { e.stopPropagation(); setShowFacts((v) => !v); }}>
-                        {showFacts ? "Hide" : "Show"} Engine Facts
-                      </button>
-                      {showFacts && <div className="muted">{m.text.map((t, k) => <p key={k}>{t}</p>)}</div>}
-                    </>
-                  ) : (
-                    <>
-                      {m.text.map((t, k) => <p key={k}>{t}</p>)}
-                      {m.think && <p className="think">How to Think: {m.think}</p>}
-                    </>
+                  {m.insight && m.insight.types && m.insight.types.length > 0 && (
+                    <div className="pos-types">
+                      {m.insight.types.map((t) => <span key={t} className="pill pos-type">{t}</span>)}
+                    </div>
+                  )}
+                  <div className="facts">{m.text.map((t, k) => <p key={k}>{t}</p>)}</div>
+                  {llm && llm.moments[String(m.ply)] && llm.moments[String(m.ply)].coach && (
+                    <p className="coach-text"><b>Coach:</b> {llm.moments[String(m.ply)].coach}</p>
                   )}
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
                     {m.top[0] && m.top[0].uci !== m.played_uci && (
@@ -394,8 +390,8 @@ export default function ReviewBody({ initial }) {
                         Show Best Line
                       </button>
                     )}
-                    <button className="btn btn-ghost" onClick={(e) => { e.stopPropagation(); setLine({ moves: m.played_line, idx: 1, base: m.ply, title: m.yours ? "Your Move's Line" : "Their Move's Line" }); }}>
-                      {m.yours ? "Show What Happens After Your Move" : "Show Their Line"}
+                    <button className="btn btn-ghost" onClick={(e) => { e.stopPropagation(); setLine({ moves: m.played_line, idx: 1, base: m.ply, title: m.kind === "drift" ? "What Was Played" : m.yours ? "Your Move's Line" : "Their Move's Line" }); }}>
+                      {m.kind === "drift" ? "Show the Moves Played" : m.yours ? "Show What Happens After Your Move" : "Show Their Line"}
                     </button>
                   </div>
                   {m.top.length > 1 && (

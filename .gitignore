@@ -218,3 +218,7 @@ game_reviews.json
 # To keep your opening book private too, remove the "!data/opening_book.json" line above.
 
 backups/
+
+# Optional Maia-3 add-on (separate install, see README)
+maia3-env/
+maia3-src/

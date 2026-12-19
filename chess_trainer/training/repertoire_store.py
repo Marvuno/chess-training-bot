@@ -2,7 +2,7 @@
 kept between launches.
 
   lines     the lines ticked on the Setup page ({name, path})
-  recent    lines recently trained in the Line Trainer (newest first, max 8)
+  recent    lines recently trained in the Opening Trainer (newest first, max 8)
   settings  colour, Drill / Sideline / Main Line Only
 """
 from __future__ import annotations
@@ -48,7 +48,7 @@ def save_setup(lines: List[dict], settings: dict) -> None:
     with _LOCK:
         data = load()
         data["lines"] = [c for c in (_clean(l) for l in lines) if c]
-        data["settings"].update({k: settings[k] for k in ("color", "drill", "sideline", "main_line_only", "coach")
+        data["settings"].update({k: settings[k] for k in ("color", "drill", "sideline", "main_line_only", "coach", "opponent")
                                  if k in settings})
         _save(data)
 

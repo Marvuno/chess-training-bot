@@ -33,7 +33,9 @@ import chess
 import chess.engine
 import requests
 
+from chess_trainer.review import analysis_stats
 from chess_trainer.review import analysis_stats as stats
+from chess_trainer.review import position_insight as insight
 from chess_trainer.bot import coach as coach_mod
 
 from chess_trainer.config import data_path, stockfish_path, BOT_NAME
@@ -67,8 +69,21 @@ def get_saved(game_id: str) -> Optional[dict]:
     r = _load().get(game_id)
     if not (r and r.get("version") == REVIEW_VERSION):
         return None
-    if r.get("source") == "bot":  # older reviews stored the old bot name
-        r = dict(r, opponent=BOT_NAME)
+    if r.get("source") == "bot":  # older reviews stored the old bot name; engine from the game record
+        r = dict(r, opponent=BOT_NAME, engine=r.get("engine") or _bot_engine(game_id) or "Stockfish")
+    if any("insight" not in m for m in r.get("moments", [])):
+        me = chess.WHITE if r.get("color") == "white" else chess.BLACK
+        ms = []
+        for m in r["moments"]:
+            m = dict(m)
+            if "insight" not in m:
+                _add_insight(m, chess.Board(r["fens"][m["ply"]]), me)
+                try:
+                    m["title"], m["text"], m["think"] = _write(m)
+                except (KeyError, IndexError, TypeError):  # older saved format: just add the new lines
+                    m["text"] = list(m.get("text") or []) + _insight_lines(m)
+            ms.append(m)
+        r = dict(r, moments=ms)
     return _drop_obvious_only_moves(r)
 
 
@@ -104,7 +119,7 @@ def list_games(q: str = "", source: str = "", limit: int = 300) -> List[dict]:
     out = []
     for g in training_log.load().get("games", []):
         out.append({"id": g.get("id"), "date": g.get("date", ""), "source": "bot",
-                    "opponent": BOT_NAME, "color": g.get("your_color"),
+                    "opponent": f"{BOT_NAME} ({_engine_label(g)})", "color": g.get("your_color"),
                     "opening": g.get("opening") or "", "score": g.get("your_score"),
                     "my_rating": None, "opp_rating": g.get("bot_played_at")})
     for g in lichess_import.load_store().get("games", {}).values():
@@ -124,6 +139,19 @@ def list_games(q: str = "", source: str = "", limit: int = 300) -> List[dict]:
     return out[:limit]
 
 
+def _engine_label(g: dict) -> str:
+    """The engine Castle used in a bot game ("Stockfish" for games before Maia existed)."""
+    return "Maia" if g.get("engine") == "maia" else "Stockfish"
+
+
+def _bot_engine(game_id: str) -> Optional[str]:
+    from chess_trainer.training import training_log
+    for g in training_log.load().get("games", []):
+        if g.get("id") == game_id:
+            return _engine_label(g)
+    return None
+
+
 def _local_record(game_id: str) -> Optional[dict]:
     from chess_trainer.review import lichess_import
     from chess_trainer.training import training_log
@@ -135,7 +163,7 @@ def _local_record(game_id: str) -> Optional[dict]:
     for g in training_log.load().get("games", []):
         if g.get("id") == game_id:
             return {"color": g.get("your_color"), "moves": [], "opening": g.get("opening"),
-                    "opponent": BOT_NAME, "date": g.get("date"), "source": "bot",
+                    "opponent": BOT_NAME, "engine": _engine_label(g), "date": g.get("date"), "source": "bot",
                     "my_rating": None, "opp_rating": g.get("bot_played_at"), "score": g.get("your_score")}
     return None
 
@@ -359,9 +387,17 @@ def review_game(game_id: str) -> dict:
         # 3) deep look at each moment
         moments = []
         for k, c in enumerate(chosen):
-            _progress(game_id, 78 + int(20 * k / max(1, len(chosen))), f"Looking Closer at Moment {k + 1} of {len(chosen)}")
+            _progress(game_id, 78 + int(18 * k / max(1, len(chosen))), f"Looking Closer at Moment {k + 1} of {len(chosen)}")
             moments.append(_explain(eng, boards[c["ply"]], moves[c["ply"]], c, wps, me, clocks,
                                     clock_init, clock_inc))
+        # 4) slow slides: chances leaking over several moves with no single big mistake
+        _progress(game_id, 97, "Looking for Slow Slides")
+        taken = {m["ply"] for m in moments}
+        for d in insight.find_drifts(wps, [b.turn == me for b in boards[:-1]]):
+            if d["start"] in taken:
+                continue
+            moments.append(_drift_moment(eng, boards, moves, sans, d, me))
+        moments.sort(key=lambda m: m["ply"])
     finally:
         eng.quit()
 
@@ -372,7 +408,7 @@ def review_game(game_id: str) -> dict:
         "version": REVIEW_VERSION, "id": game_id, "color": color,
         "opening": (raw or {}).get("opening", {}).get("name") or local.get("opening") or "",
         "date": local.get("date") or "", "source": local.get("source") or "lichess",
-        "opponent": local.get("opponent") or "", "my_rating": local.get("my_rating"),
+        "opponent": local.get("opponent") or "", "engine": local.get("engine"), "my_rating": local.get("my_rating"),
         "opp_rating": local.get("opp_rating"), "score": local.get("score"),
         "url": f"https://lichess.org/{game_id}", "partial": partial,
         "sans": sans, "fens": [b.fen() for b in boards], "ucis": [m.uci() for m in moves],
@@ -576,12 +612,73 @@ def _explain(eng, board: chess.Board, played: chess.Move, c: dict, wps, me: bool
     out["played_line"] = _san_line(board, ppv, 8)
     out["threat"] = coach_mod.describe_threat(board, ppv, pov) if c["kind"] in ("blunder", "mistake") and yours else None
     out["clock"] = _clock_note(ply, me, clocks, clock_init, clock_inc) if yours else None
+    _add_insight(out, board, me)
     out["title"], out["text"], out["think"] = _write(out)
     return out
 
 
+def _add_insight(m: dict, board: chess.Board, me: bool) -> None:
+    """Position type, textbook plan, and the plan inside the best line vs the move played."""
+    try:
+        m["insight"] = insight.diagnose(board, me)
+        best = m["top"][0] if m.get("top") else None
+        if best:
+            plan = insight.plan_from_line(board, [x["uci"] for x in best["line"] if x.get("uci")])
+            m["plan"] = insight.plan_sentence(plan)
+            m["plan_wing"] = plan.get("wing")
+        if m.get("played_uci") and m.get("kind") != "drift":
+            m["played_wing"] = insight.move_wing(board, m["played_uci"])
+    except Exception as e:  # insight is a bonus: never let it break a review
+        print(f"[review] insight skipped at ply {m.get('ply')}: {e}")
+
+
+def _drift_moment(eng, boards, moves, sans, d: dict, me: bool) -> dict:
+    """A 'slow slide': several of your moves in a row that each lost a little."""
+    start, end = d["start"], d["end"]
+    board = boards[start]
+    infos = eng.analyse(board, chess.engine.Limit(time=DEEP_TIME), multipv=1, game=object())
+    infos = infos if isinstance(infos, list) else [infos]
+    tops = []
+    for inf in infos:
+        pv = inf.get("pv") or []
+        if pv:
+            cp = _cp(inf["score"], board.turn)
+            tops.append({"san": coach_mod.move_label(board, pv[0]), "uci": pv[0].uci(),
+                         "eval": _fmt_eval(cp if board.turn == chess.WHITE else -cp), "wp": _wp(cp),
+                         "line": _san_line(board, pv, 10),
+                         "why": coach_mod.explain_move(board, pv[0], pv, inf["score"])})
+    yours_played = [moves[i] for i in range(start, end + 1) if boards[i].turn == me]
+    wings = [insight.move_wing(boards[i], moves[i].uci()) for i in range(start, end + 1) if boards[i].turn == me]
+    first, last = start // 2 + 1, end // 2 + 1
+    m = {"ply": start, "ply_end": end, "kind": "drift", "tags": [], "yours": True,
+         "move": f"Moves {first}\u2013{last}", "played_uci": moves[start].uci(),
+         "wp_before": d["wp_start"], "wp_after": d["wp_end"],
+         "words_before": _words(d["wp_start"]), "words_after": _words(d["wp_end"]),
+         "top": tops, "played_line": _san_line(board, moves[start:end + 1], end - start + 1),
+         "your_moves": [coach_mod.move_label(boards[i], moves[i]) for i in range(start, end + 1) if boards[i].turn == me],
+         "your_wings": [w for w in wings if w], "threat": None, "clock": None}
+    _add_insight(m, board, me)
+    m["title"], m["text"], m["think"] = _write(m)
+    return m
+
+
 KIND_TITLE = {"blunder": "Blunder", "mistake": "Mistake", "only_move": "Only Move",
-              "opponent_error": "Opponent's Mistake"}
+              "opponent_error": "Opponent's Mistake", "drift": "Slow Slide"}
+
+
+def _insight_lines(m: dict) -> list:
+    ins = m.get("insight") or {}
+    out = []
+    if ins.get("types"):
+        out.append("Position Type: " + "; ".join(ins["types"]) + ".")
+    if ins.get("plans"):
+        out.append("Usual Plan: " + ins["plans"][0])
+    if m.get("plan"):
+        out.append("Engine's Plan: " + m["plan"])
+    pw, mw = m.get("plan_wing"), m.get("played_wing")
+    if m.get("yours") and pw and mw and pw != mw and "centre" not in (pw, mw):
+        out.append(f"Side of the Board: The Best Play Was on the {pw.title()}, Your Move Played on the {mw.title()}.")
+    return out
 
 
 def _write(m: dict):
@@ -602,6 +699,18 @@ def _write(m: dict):
     lines = [f"Your Winning Chances: {m['wp_before']:.0f}% ({m['words_before']}) "
              f"→ {m['wp_after']:.0f}% ({m['words_after']})."]
     think = None
+    if kind == "drift":
+        lines = [f"Over {m['move']}, Your Chances Slid {m['wp_before']:.0f}% → {m['wp_after']:.0f}% "
+                 f"Without One Big Mistake: Each Move Lost a Little."]
+        lines.append("Your Moves: " + " ".join(m.get("your_moves", [])))
+        lines += _insight_lines(m)
+        wings = m.get("your_wings") or []
+        pw = m.get("plan_wing")
+        if pw and wings and pw != "centre" and sum(1 for w in wings if w == pw) * 2 < len(wings):
+            lines.append(f"Side of the Board: The Plan Was on the {pw.title()}, but Most of Your Moves Were Elsewhere.")
+        think = ("When Nothing Is Hanging, Ask: What Is the Plan in This Kind of Position, and Does My Move "
+                 "Serve It? Aimless Moves Leak Small Amounts That Add Up.")
+        return title, lines, think
     if kind == "opponent_error":
         lines = [f"Your Opponent Played {m['move']} and Your Chances Rose "
                  f"{m['wp_before']:.0f}% → {m['wp_after']:.0f}%."]
@@ -619,6 +728,7 @@ def _write(m: dict):
 
     if m.get("threat"):
         lines.append(f"What Went Wrong: {m['threat']}.")
+    lines += _insight_lines(m)
     if best and best["uci"] != m["played_uci"]:
         line = " ".join(x["san"] for x in best["line"][:6])
         lines.append(f"Better: {best['san']} ({best['why']}). Line: {line}")
@@ -657,6 +767,7 @@ def _summary(moments: List[dict], me: bool) -> dict:
         "only_found": sum(1 for m in mine if m["kind"] == "only_move"),
         "time_trouble": sum(1 for m in mine if (m.get("clock") or {}).get("low")),
         "opponent_errors": sum(1 for m in moments if m["kind"] == "opponent_error"),
+        "drifts": sum(1 for m in moments if m["kind"] == "drift"),
     }
 
 

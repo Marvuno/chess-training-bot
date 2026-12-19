@@ -79,16 +79,6 @@ def stockfish_path() -> Optional[str]:
     return shutil.which("stockfish")
 
 
-def _read_version() -> str:
-    try:
-        with open(os.path.join(PROJECT_ROOT, "VERSION"), encoding="utf-8") as f:
-            return f.read().strip() or "dev"
-    except OSError:
-        return "dev"
-
-
-VERSION = _read_version()   # the VERSION file; each delivered update bumps it
-
 BACKUP_DIR = os.path.join(PROJECT_ROOT, "backups")
 BACKUP_KEEP = 7             # days of backups kept
 BACKUP_SKIP = {"opening_book.json"}   # shipped with the app, no need to back up
@@ -120,6 +110,18 @@ def backup_data() -> Optional[str]:
         except OSError:
             pass
     return target
+
+
+def maia_uci_path() -> Optional[str]:
+    """Maia-3 (optional add-on): MAIA_UCI_PATH if set, else the maia3-env folder in the project."""
+    override = (os.getenv("MAIA_UCI_PATH") or "").strip().strip('"')
+    if override:
+        return override if os.path.exists(override) else None
+    for rel in (("maia3-env", "Scripts", "maia3-uci.exe"), ("maia3-env", "bin", "maia3-uci")):
+        path = os.path.join(PROJECT_ROOT, *rel)
+        if os.path.exists(path):
+            return path
+    return None
 
 
 # The bot's display name in the app, chat messages and game records.

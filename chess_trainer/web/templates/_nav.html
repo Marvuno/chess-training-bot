@@ -2,10 +2,10 @@
 <nav class="topnav" aria-label="Main">
   <a class="topnav-brand" href="/"><img src="/static/pieces/wN.svg" alt="">{{ bot_name }}</a>
   <a class="nav {{ 'is-on' if p == '/' }}" href="/">Play</a>
-  <a class="nav {{ 'is-on' if p.startswith('/drill') }}" href="/drill">Line Trainer</a>
+  <a class="nav {{ 'is-on' if p.startswith('/drill') }}" href="/drill">Opening Trainer</a>
   <a class="nav {{ 'is-on' if p.startswith('/puzzles') }}" href="/puzzles">Puzzles</a>
   <a class="nav {{ 'is-on' if p.startswith('/review') }}" href="/review">Game Review</a>
   <a class="nav {{ 'is-on' if p.startswith('/report') }}" href="/report">Report Card</a>
-  <a class="nav {{ 'is-on' if p.startswith('/tournament') }}" href="/tournament">Tournament</a>
+  <a class="nav {{ 'is-on' if p.startswith('/tournament') or p.startswith('/championship') }}" href="/championship">Championship</a>
 </nav>
 <script>window.BOT_NAME = {{ bot_name|tojson }};</script>

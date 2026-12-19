@@ -111,8 +111,30 @@ def setup_status() -> dict:
         + (" \u00b7 Deepening\u2026" if DEEPEN_STATE["running"] else ""),
         "engine_available": engine_available,
         "engine_label": (f"Stockfish {version}" if version else "Stockfish")
-        + f" \u00b7 {BOT_NAME} Rating {current_rating()}",
+        + f" \u00b7 {current_rating()}",
+        "engine_detail": (f"{BOT_NAME} vs You With Stockfish: Rating {current_rating()} "
+                          f"(\u00b1{_rd('stockfish')}) on the Engine Scale") if engine_available else "",
+        **_maia_status(),
     }
+
+
+def _rd(kind: str) -> int:
+    from chess_trainer.bot.strength import current_rd
+    try:
+        return current_rd(kind)
+    except Exception:
+        return 0
+
+
+def _maia_status() -> dict:
+    from chess_trainer.bot import maia
+    if not maia.available():
+        return {"maia_available": False, "maia_label": "Maia Not Installed",
+                "maia_detail": "Optional - See README: Optional: Maia-3"}
+    r = current_rating("maia")
+    return {"maia_available": True, "maia_label": f"Maia-3 \u00b7 {r}",
+            "maia_detail": f"{BOT_NAME} vs You With Maia: Rating {r} (\u00b1{_rd('maia')}) on the Lichess Scale"}
+
 
 
 def build_options(name_list: List[str], field: str, selected: Optional[List[str]] = None) -> str:
@@ -208,6 +230,8 @@ def apply_repertoire_from_form(form) -> None:
     PROFILE.sideline = bool(form.get("sideline"))
     PROFILE.main_line_only = bool(form.get("main_line_only"))
     PROFILE.coach = bool(form.get("coach"))
+    from chess_trainer.bot import maia
+    PROFILE.opponent = "maia" if form.get("opponent") == "maia" and maia.available() else "stockfish"
     # Remember the picks and choices between launches (repertoire.json).
     lines = []
     for raw in form.getlist("line"):
@@ -220,7 +244,8 @@ def apply_repertoire_from_form(form) -> None:
         repertoire_store.save_setup(lines, {
             "color": color if color in ("white", "black", "random") else "random",
             "drill": PROFILE.drill, "sideline": PROFILE.sideline,
-            "main_line_only": PROFILE.main_line_only, "coach": PROFILE.coach})
+            "main_line_only": PROFILE.main_line_only, "coach": PROFILE.coach,
+            "opponent": PROFILE.opponent})
     except OSError as e:
         print(f"[repertoire] could not save: {e}")
 
@@ -238,6 +263,8 @@ def _restore_setup() -> None:
     for k in ("drill", "sideline", "main_line_only", "coach"):
         if k in st:
             setattr(PROFILE, k, bool(st[k]))
+    if st.get("opponent") in ("stockfish", "maia"):
+        PROFILE.opponent = st["opponent"]
 
 
 @app.context_processor
@@ -253,9 +280,7 @@ def _inject_repertoire():
                 l["name"] = opening_index.name_for_path(l.get("path") or []) or None
     except Exception:
         pass
-    from chess_trainer.config import VERSION
-    return {"repertoire": {"lines": data["lines"], "recent": data["recent"]}, "bot_name": BOT_NAME,
-            "app_version": VERSION}
+    return {"repertoire": {"lines": data["lines"], "recent": data["recent"]}, "bot_name": BOT_NAME}
 
 
 def _tournament_record(game_id):
@@ -268,6 +293,8 @@ def _tournament_record(game_id):
 
 
 app.jinja_env.globals["tournament_record"] = _tournament_record
+
+
 
 
 def _running_records(t):
@@ -326,6 +353,7 @@ def index() -> str:
         sideline=PROFILE.sideline,
         main_line_only=PROFILE.main_line_only,
         coach=PROFILE.coach,
+        opponent=PROFILE.opponent,
         **setup_status(),
     )
 
@@ -369,6 +397,7 @@ def profile() -> str:
         sideline=PROFILE.sideline,
         main_line_only=PROFILE.main_line_only,
         coach=PROFILE.coach,
+        opponent=PROFILE.opponent,
         **setup_status(),
     )
 
@@ -409,6 +438,7 @@ def deepen_route() -> str:
         sideline=PROFILE.sideline,
         main_line_only=PROFILE.main_line_only,
         coach=PROFILE.coach,
+        opponent=PROFILE.opponent,
         **setup_status(),
     )
 
@@ -479,6 +509,8 @@ def drill_hint():
 
 
 @app.route("/tournament")
+@app.route("/grand-duel", endpoint="duel_page")
+@app.route("/championship", endpoint="champ_page")
 def tournament_page():
     from chess_trainer.bot import tournament
     from chess_trainer.training import training_log
@@ -489,10 +521,13 @@ def tournament_page():
                            trophies=tournament.trophies(), msg=msg, games=bot_games,
                            next_color=tournament.next_user_color(t) if t else None,
                            wins_needed=tournament.WINS_NEEDED,
-                           clock=f"{int(tournament.CLOCK_MINUTES)}+{tournament.CLOCK_INCREMENT}")
+                           clock=f"{int(tournament.CLOCK_MINUTES)}+{tournament.CLOCK_INCREMENT}",
+                           **_maia_status())
 
 
 @app.route("/tournament/start", methods=["POST"])
+@app.route("/grand-duel/start", methods=["POST"], endpoint="duel_start")
+@app.route("/championship/start", methods=["POST"], endpoint="champ_start")
 def tournament_start():
     from chess_trainer.bot import tournament
     style = request.form.get("style", "")
@@ -502,33 +537,40 @@ def tournament_start():
             fixed = json.loads(request.form.get("fixed_line") or "null")
         except ValueError:
             fixed = None
+    from chess_trainer.bot import maia
+    opp = "maia" if request.form.get("opponent") == "maia" and maia.available() else "stockfish"
     try:
-        t = tournament.start(style, fixed)
-        msg = f"{tournament.label(t)} Started - {t['style_name']}. Press Play Next Game When Ready."
+        t = tournament.start(style, fixed, opp)
+        msg = (f"{tournament.label(t)} Started - {t['style_name']}, With "
+               f"{'Maia' if opp == 'maia' else 'Stockfish'}. Press Play Next Game When Ready.")
     except ValueError as e:
         msg = str(e)
-    return redirect(url_for("tournament_page", msg=msg))
+    return redirect(url_for("champ_page", msg=msg))
 
 
 @app.route("/tournament/next", methods=["POST"])
+@app.route("/grand-duel/next", methods=["POST"], endpoint="duel_next")
+@app.route("/championship/next", methods=["POST"], endpoint="champ_next")
 def tournament_next():
     from chess_trainer.bot.trainer import create_tournament_challenge
     username = PROFILE.allowed_username or os.getenv("LICHESS_USERNAME", "")
     if not username:
-        return redirect(url_for("tournament_page", msg="Set LICHESS_USERNAME in .env First."))
+        return redirect(url_for("champ_page", msg="Set LICHESS_USERNAME in .env First."))
     url, info = create_tournament_challenge(username)
     if not url:
-        return redirect(url_for("tournament_page", msg=f"Could Not Send the Challenge: {info}."))
+        return redirect(url_for("champ_page", msg=f"Could Not Send the Challenge: {info}."))
     ensure_listener()
     webbrowser.open(url)
-    return redirect(url_for("tournament_page", msg=f"Challenge Sent - You Play {info.title()}. Accept It on Lichess."))
+    return redirect(url_for("champ_page", msg=f"Challenge Sent - You Play {info.title()}. Accept It on Lichess."))
 
 
 @app.route("/tournament/abandon", methods=["POST"])
+@app.route("/grand-duel/abandon", methods=["POST"], endpoint="duel_abandon")
+@app.route("/championship/abandon", methods=["POST"], endpoint="champ_abandon")
 def tournament_abandon():
     from chess_trainer.bot import tournament
     t = tournament.abandon()
-    return redirect(url_for("tournament_page", msg=f"{tournament.label(t)} Abandoned." if t else ""))
+    return redirect(url_for("champ_page", msg=f"{tournament.label(t)} Abandoned." if t else ""))
 
 
 # ---- puzzles -------------------------------------------------------------------
@@ -570,8 +612,10 @@ def puzzles_answer():
     def after(uci):  # the position once the answer is on the board
         import chess
         b = chess.Board(p["fen"])
-        b.push(chess.Move.from_uci(uci))
-        return {"fen_after": b.fen(), "last": [uci[:2], uci[2:4]]}
+        mv = chess.Move.from_uci(uci)
+        san = b.san(mv)
+        b.push(mv)
+        return {"fen_after": b.fen(), "last": [uci[:2], uci[2:4]], "move_san": san}
     if body.get("give_up"):
         puzzles.record(pid, False)
         return jsonify({"correct": False, "done": True, **reveal, **after(p["best"])})
@@ -650,7 +694,9 @@ def api_review_ask(game_id):
 def report() -> str:
     from chess_trainer.training import training_log
     from chess_trainer.review import lichess_import
-    return render_template("report.html", r=training_log.build_report(),
+    eng = request.args.get("engine", "")
+    eng = eng if eng in ("stockfish", "maia") else ""
+    return render_template("report.html", r=training_log.build_report(eng),
                            mg=lichess_import.build_report(),
                            mg_side=request.args.get("side", "") if request.args.get("side") in ("white", "black") else "",
                            **setup_status())
@@ -693,8 +739,7 @@ def import_games():
 
 def run_server() -> None:
     """Start the frontend server and launch the default browser."""
-    from chess_trainer.config import VERSION, backup_data
-    print(f"[app] {BOT_NAME} Chess Training Bot - version {VERSION}")
+    from chess_trainer.config import backup_data
     try:
         b = backup_data()
         if b:

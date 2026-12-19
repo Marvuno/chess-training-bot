@@ -4,7 +4,7 @@ A personal trainer for your opening repertoire. You pick the openings you want t
 
 - **Castle**, a Lichess bot, challenges you and plays those openings at a strength that matches yours.
 - A **chat coach** explains your mistakes during the game.
-- A **Line Trainer** in your browser drills the moves until you know them.
+- A **Opening Trainer** in your browser drills the moves until you know them.
 - A **report card** shows which openings need work, using your bot games and your real Lichess games.
 - **Puzzles** turn your own mistakes into "find the move" exercises that come back until you know them.
 
@@ -105,13 +105,36 @@ Click **Start Challenge**. A challenge appears on Lichess (in your normal accoun
 - Time control is 45+30 by default (`CLOCK_MINUTES` / `CLOCK_INCREMENT` in `.env`). Games are unrated.
 
 ### Bot strength
-You don't set the strength. The bot has its own rating that moves after every game: it goes up when you win and down when you lose, so it settles at your level. To play without the coach's chat messages, untick **In-Game Coach** on the Setup page. Your stats are still recorded.
+You don't set the strength. The bot has its own rating (one per engine, see below) that moves after every game: it goes up when you win and down when you lose, so it settles at your level. To play without the coach's chat messages, untick **In-Game Coach** on the Setup page. Your stats are still recorded.
 
 ---
 
-## 4. Line Trainer (memorise lines)
 
-Click **Line Trainer** in the top menu, or go to http://localhost:8000/drill.
+### Castle's engine: Stockfish or Maia
+After the opening, Castle picks its moves with one of two engines. Choose under **Castle Plays With** on the Play page (and when you start a Championship). Stockfish is the default.
+
+| | Stockfish | Maia (optional) |
+|---|---|---|
+| Plays like | An engine: near-perfect moves with an occasional big slip | A human: the moves real Lichess players at that rating choose |
+| Rating scale | The engine's own scale (not comparable with Lichess) | The Lichess scale; starts at your Lichess rating |
+| Needs | Included | A separate install (see **Optional: Maia-3** below) |
+
+Each engine keeps **its own rating**, shown at the top right of the Play page (hover for the "±"). Openings, Opening Trainer, Game Review, Puzzles, draws and resigning always use Stockfish.
+
+**How the ratings move:** the same way Lichess ratings do (Glicko-2, with Lichess's settings). Castle also tracks how sure it is of your level (the "±"). While it's unsure, each result moves the rating a lot; as you keep playing the steps shrink, to about ±6–9 per game. After a break the ± grows again, so it re-adapts faster. As on Lichess, a win with Black counts slightly more than a win with White, and a draw barely moves it.
+
+### Optional: Maia-3 (human-like engine)
+[Maia-3](https://github.com/CSSLab/maia3) is a free engine from the University of Toronto, trained on Lichess games to play like humans at a chosen rating (600–2600). It is **not part of this project**: it's a separate download under its own licence (AGPL-3.0), and the bot works without it (the Maia option is then greyed out). It needs about 1 GB of disk space (mostly PyTorch). Install it once:
+
+1. Double-click **`SETUP_MAIA.bat`** in the project folder. It needs Python 3.10+ (`py -0` lists yours) and Git (or download the ZIP from the Maia-3 page and unzip it as `maia3-src` in the project folder first).
+2. It creates `maia3-env` (Maia's own Python, so your bot's setup isn't touched), installs Maia-3 from `maia3-src`, downloads the model and runs a quick test.
+3. Restart the app: the Play page shows **Maia-3** with its rating, and Maia becomes selectable.
+
+`maia3-env` and `maia3-src` are listed in `.gitignore`, so they are never uploaded to GitHub. Settings: `MAIA_MODEL` (`23m` default; `5m` lighter, `79m` most human-like).
+
+## 4. Opening Trainer (memorise lines)
+
+Click **Opening Trainer** in the top menu, or go to http://localhost:8000/drill.
 
 1. Pick an opening (your weak openings are listed first), your side, and how deep to drill (move 6 to 12).
 2. Choose who the opponent plays like:
@@ -132,22 +155,24 @@ Mistakes you make here become **weak spots**, just like in bot games.
 
 ## 5. Game Review (find the turning points)
 
-Click **Game Review** in the top menu, or go to http://localhost:8000/review. Pick any bot game or imported Lichess game, or click **Review** next to a game on the Report Card.
+Click **Game Review** in the top menu, or go to http://localhost:8000/review. Pick any bot game (listed as e.g. "Castle (Stockfish)" or "Castle (Maia)", showing the engine Castle used) or imported Lichess game, or click **Review** next to a game on the Report Card.
 
 The app downloads the full game from Lichess and checks every move with Stockfish (10–20 seconds). You then get:
 - **A winning-chances graph** for the whole game, with the key moments marked. Click anywhere on it to jump there.
 - **Key Moments:** your blunders and mistakes, missed wins, moments where your opponent erred and you didn't punish it, and "only moves" you found. Only quiet only moves count: captures, recaptures, checks, getting out of check and moves in the middle of an exchange are skipped, because they are usually obvious. The biggest swing is marked as the **Turning Point**.
-- **For each moment:** what went wrong, the better move and why, and a **How to Think** tip for next time.
+- **For each moment (always shown first):** your winning chances before and after, what went wrong, and the better move and why.
+- **What kind of position it was, and the plan:** each moment is labelled with its position type when it matches a known pattern (isolated queen's pawn, hanging pawns, Carlsbad structure, closed or open centre, kings castled on opposite wings, or the endgame type: pawn, rook, minor-piece, opposite-coloured bishops, queen). You get the **Usual Plan** for that type, the key **imbalances** (bishop pair, outposts, passed pawns, open files, bad bishops, king safety), and the **Engine's Plan**: Stockfish's best line turned into steps (e.g. "pawn break 12.b4, then put the knight on the d5 outpost") instead of a list of moves. If the best play was on one wing and your move on the other, it says so.
+- **Slow Slides:** stretches of several moves where your chances leaked away without one big mistake (shaded on the graph). These show the plan you should have followed across those moves, next to the moves you actually played.
 - **Show Best Line / Show What Happens After Your Move:** step through either line on the board.
 
 **AI coach (optional, free).** Create a free key at https://aistudio.google.com (Get API Key) and put it in `.env` as `GEMINI_API_KEY="..."`. Then each review also gets:
 - **a Coach's Summary** of the game's main lesson;
-- for each moment, a plain-English explanation, a **Direction** (the plan to follow) and a **How to Think** question;
+- for each moment, a **Coach** paragraph under the engine facts: the idea behind the better move, why yours failed, and what in the position should have tipped you off;
 - **Ask the Coach:** type a question about the position on the board, e.g. "Why not Nf5?". Stockfish checks the moves you name first, then the coach explains.
 
 Stockfish decides every move and evaluation; the AI only explains them. Any explanation that mentions a move Stockfish didn't show is hidden, and the engine explanation is shown instead. Without a key, everything works with the engine explanations only.
 
-The board shows arrows: green for the best move, red for your move, blue for theirs. Moves make a sound as you step forward (turn it off with **Move Sounds**), and an eval bar beside the board shows who is better. Use the ← → keys to step through the game. Each review is saved, so opening it again is instant.
+The board shows arrows: green for the best move, red for your move, blue for theirs. Moves make a sound as you step forward (turn it off with **Move Sounds**), and an eval bar beside the board shows who is better. Use the ← → keys to step through the game. Each review is saved, so opening it again is instant. Reviews saved before this version show the position types and plans too; press **Re-Analyse** to also find Slow Slides.
 
 ## 5b. Puzzles (your own mistakes)
 
@@ -159,10 +184,11 @@ Click **Puzzles** in the top menu. Every puzzle is a position from one of your g
 - **Two tries** per puzzle. Afterwards you see the best move, its line, what you played in the game, and how the opponent could punish it. **Open the Game** opens that moment on Lichess; **Bad Puzzle — Remove** hides a puzzle for good.
 - **Repetition:** solved on the first try → it comes back after 1, 3, 7, 21, then 60 days. Missed → tomorrow. "Learned" counts puzzles solved first try at least 3 times in a row.
 - Filter by **phase** (opening, middlegame, endgame) and by **source** (Lichess or games vs Castle).
+- **Move Sounds** (tick box under the board): a knock for each move, a chime when you solve it, a low tone for a wrong try. It shares the on/off setting with Game Review.
 
-## 6. Tournament (first to 3 wins)
+## 6. Championship (first to 3 wins)
 
-Click **Tournament** in the top menu. Choose an opponent style and press **Start Tournament**:
+Click **Championship** in the top menu. Choose an opponent style and press **Start Championship**:
 
 | Style | How it plays |
 |---|---|
@@ -174,18 +200,18 @@ Click **Tournament** in the top menu. Choose an opponent style and press **Start
 The rules:
 - First to **3 wins**; draws are recorded but don't count.
 - Every game is **30+0**, and **colours alternate**.
-- **No in-game coach and no chat commands**: tournament games are for serious play.
+- **No in-game coach and no chat commands**: championship games are for serious play.
 - The bot's rating keeps adjusting after every game, as usual.
 - **Pause any time:** play one game today and the next one next week. Press **Play Next Game** whenever you're ready, or press Rematch on Lichess.
 - A game aborted before both sides moved doesn't count for anything.
-- Tournament games are also saved with your normal bot games, marked "Tournament #N, Game X (W-D-L)" on the Report Card, where W-D-L is your record right after that game.
+- Championship games are also saved with your normal bot games, marked "Championship #N, Game X (W-D-L)" on the Report Card, where W-D-L is your record right after that game.
 - Records are always shown as **Wins-Draws-Losses** from your side, e.g. **2-1-1**: on the scoreboard, in the Games table (your record after each game), in the Trophy Cabinet and History, and in the Lichess chat.
 
-Win a tournament and a trophy goes into your **Trophy Cabinet**. Lost and abandoned tournaments are listed under History.
+Win a championship and a trophy goes into your **Trophy Cabinet**. Lost and abandoned championships are listed under History.
 
 ## 7. Weak spots
 
-Whenever you play the wrong move in a book position (in a bot game, in the Line Trainer, or in your imported Lichess games), that position becomes a **weak spot**. The bot and the Line Trainer then steer you back into those positions. After you get a weak spot right **3 times in a row**, it counts as mastered.
+Whenever you play the wrong move in a book position (in a bot game, in the Opening Trainer, or in your imported Lichess games), that position becomes a **weak spot**. The bot and the Opening Trainer then steer you back into those positions. After you get a weak spot right **3 times in a row**, it counts as mastered.
 
 ---
 
@@ -203,6 +229,8 @@ Click **Report Card** in the top menu, or go to http://localhost:8000/report.
   | Book Exit | When the game left master theory, who left it, and the evaluation right after |
   | Mistakes + Blunders | Average per game |
   | Accuracy % | Calculated the same way as Lichess |
+- **Bot games** show the score, book exit and accuracy (no mistake/blunder counts: Castle's own errors make them misleading; use Game Review for that).
+- **Stockfish / Maia:** bot games from both engines are shown together, each tagged with the engine Castle used. The **All Games / Stockfish / Maia** buttons filter them. Ratings and Performance are always shown per engine, because the two use different scales.
 - **Weak Spots:** your current weak spots.
 - **Recent Games:** your bot games. Click **View** to open a game on Lichess, or **Delete** to remove a game from your records.
 - **View All Imported Games** opens a separate table of your Lichess games.
@@ -230,18 +258,18 @@ Everything personal is kept in the **`data` folder**, plus your `.env` settings 
 |---|---|
 | `.env` | Your token, keys and settings |
 | `data/opening_book.json`, `data/opening_book_deepened.json` | Your opening book |
-| `data/bot_strength.json` | The bot's rating |
+| `data/bot_strength.json` | Castle's Stockfish rating |
+| `data/maia_strength.json` | Castle's Maia rating |
 | `data/training_log.json` | Bot games and weak spots |
 | `data/my_games.json` | Imported Lichess games |
 | `data/lichess_db_cache.json` | Saved club moves |
 | `data/repertoire.json` | Your saved picks, colour and modes |
 | `data/game_reviews.json` | Your saved game reviews |
-| `data/tournaments.json` | Your tournaments and trophies |
+| `data/tournaments.json` | Your championships and trophies |
 | `data/puzzles.json` | Your puzzles and how you did on them |
 
 **Automatic backup:** the first time you start the app each day, the `data` folder is copied into `backups\data-YYYY-MM-DD.zip` in the program folder. The last 7 days are kept. To restore, close the app and unzip one of them into `data`. (`BACKUP=off` in `.env` turns this off.)
 
-**Version:** the installed version is shown at the top right of the Play page and in the console window at start, so you can check that an update went in.
 
 ### Updating to a new version
 Close the app, then in PowerShell (change the two paths if yours differ):
@@ -267,13 +295,13 @@ Add any of these to `.env` only if you want to change the default.
 | `DRAW_ACCEPT_CP` / `DRAW_ACCEPT_LEVEL_MOVES` | 50 / 5 | The bot accepts your draw offer in an endgame within ±0.5 that has stayed level this many moves |
 | `DRAW_ACCEPT_LOSING_CP` | -300 | ...or when it is this far behind (centipawns) |
 | `RESIGN` / `RESIGN_CP` / `RESIGN_MOVES` | on / -1000 / 3 | The bot resigns at this eval (centipawns, -1000 = -10) held for this many moves; `off` = never resigns |
-| `TOURNAMENT_WINS` / `TOURNAMENT_CLOCK_MINUTES` / `TOURNAMENT_CLOCK_INCREMENT` | 3 / 30 / 0 | Tournament format: wins needed and time control |
+| `TOURNAMENT_WINS` / `TOURNAMENT_CLOCK_MINUTES` / `TOURNAMENT_CLOCK_INCREMENT` | 3 / 30 / 0 | Championship format: wins needed and time control |
 | `DRAW_OFFER_MOVES` / `DRAW_OFFER_CP` | 10 / 25 | The bot offers a draw after this many level endgame moves (within ±0.25) |
 | `DRAW_QUIET_MOVES` / `DRAW_OFFER_GAP` | 10 / 20 | ...only after this many moves without a capture or pawn move, and waits this long after you decline |
 | `SIDELINE_CHANCE` | 0.12 | Bot games: chance per book move of a sideline (Sideline Mode) |
-| `DRILL_SIDELINE_CHANCE` | 0.25 | Line Trainer: same, per opponent move |
+| `DRILL_SIDELINE_CHANCE` | 0.25 | Opening Trainer: same, per opponent move |
 | `WEAK_SPOT_STEER` | 0.75 | Bot games: how often the bot steers to your weak spots |
-| `DRILL_WEAK_SPOT_STEER` | 0.30 | Line Trainer: same |
+| `DRILL_WEAK_SPOT_STEER` | 0.30 | Opening Trainer: same |
 | `WEAK_SPOT_MASTERED` | 3 | Correct answers in a row to master a weak spot |
 | `BOOK_MAX_PLY` | 24 | How many half-moves the bot plays from the book |
 | `BOOK_VARIETY` | 0.5 | 0 = master frequencies, 1 = all book moves equally likely |
@@ -282,6 +310,8 @@ Add any of these to `.env` only if you want to change the default.
 | `IMPORT_WORKERS` / `IMPORT_ANALYSIS_TIME` | 3 / 0.05 | Speed vs accuracy of analysing imported games |
 | `PUZZLES` / `PUZZLE_VERIFY_TIME` | on / 0.8 | `off` = imports don't make puzzles; seconds of Stockfish per puzzle check |
 | `BACKUP` | on | `off` = no daily backup of the `data` folder |
+| `MAIA_MODEL` | 23m | Maia-3 model size: `5m`, `23m` or `79m` |
+| `MAIA_UCI_PATH` | Found automatically | Only if Maia-3 is installed somewhere other than `maia3-env` |
 | `LICHESS_DB_SPEEDS` | blitz,rapid | Club moves: which game speeds |
 | `REVIEW_SWEEP_TIME` / `REVIEW_DEEP_TIME` | 0.08 / 0.8 | Game Review: Stockfish seconds per position / per key moment |
 | `GEMINI_MODEL` / `GEMINI_LITE_MODEL` | gemini-flash-latest / gemini-flash-lite-latest | AI coach models |

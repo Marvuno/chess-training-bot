@@ -41,6 +41,15 @@ Strict rules:
 - Explain ideas, not just moves: what the position was about, what the player should have noticed,
   and which direction (plan) to steer the game in.
 - Teach a thinking habit the player can reuse (e.g. "before every move, check your opponent's best reply").
+- Think like a strong coach about DIRECTION, not just moves. When the facts give a position_type and a
+  usual_plan, say what kind of position it is and what that usually asks for, then connect it to the
+  engine_plan (e.g. "this is a Carlsbad structure, so the queenside minority attack is the plan - that's
+  what b4 starts"). If your_move_wing differs from engine_plan_wing, point out that the player played on the
+  wrong side of the board. Use the imbalances (bishop pair, outposts, passed pawns, open files, king safety)
+  to explain WHY a plan is right. In endgames, explain the endgame principle that decides it.
+- A "drift" moment is a stretch of several moves where the player slowly lost ground without one big
+  mistake. Explain the plan they should have followed across those moves and what their moves did instead.
+- Never invent a position type or plan that isn't in the facts.
 - Plain, simple English. Short sentences. No jargon without explanation.
 - Address the player as "you". The opponent is "your opponent".
 - Write chess moves in standard notation exactly as given (e.g. Nf3, exd5, O-O).
@@ -48,12 +57,16 @@ Strict rules:
 
 GAME_TASK = """Here are the facts for the key moments of one game, as JSON.
 Return JSON only, in this shape:
-{"lesson": "2-3 sentences: the main theme of this game and the one habit to train",
+{"lesson": "2-3 sentences: the main theme of this game (what kind of positions it was about and the plan or principle that decided it) and the one habit to train",
  "moments": [{"ply": <same ply number>,
-              "coach": "2-4 sentences explaining what happened and why",
-              "plan": "1 sentence: the right direction or plan in this position",
-              "think": "1 sentence: the question you should have asked yourself"}]}
+              "coach": "2-4 sentences explaining what happened and why"}]}
 Include every moment, in the same order.
+
+The engine facts (winning chances, what went wrong, the better move, position type, usual plan, engine plan) are
+already shown to the player right above your text, so don't repeat them. Add what they don't say: the idea
+behind the better move, why the player's move fails, and what in the position should have tipped them off -
+naming the concrete pieces, squares and moves from the facts. No generic advice ("play actively", "prioritise
+king safety", "check all forcing moves") unless you tie it to a named piece or square.
 
 FACTS:
 """
@@ -261,6 +274,16 @@ def _moment_facts(review: dict, m: dict) -> dict:
         "what_goes_wrong": m.get("threat"),
         "clock": m.get("clock"),
         "position_before_move": position_features(board, me),
+        "position_type": (m.get("insight") or {}).get("types") or None,
+        "usual_plan": (m.get("insight") or {}).get("plans") or None,
+        "imbalances": (m.get("insight") or {}).get("imbalances") or None,
+        "game_phase": (m.get("insight") or {}).get("phase"),
+        "engine_plan": m.get("plan"),
+        "engine_plan_wing": m.get("plan_wing"),
+        "your_move_wing": m.get("played_wing"),
+        **({"stretch": {"your_moves": m.get("your_moves"), "your_move_wings": m.get("your_wings"),
+                        "from_move": m["ply"] // 2 + 1, "to_move": m.get("ply_end", m["ply"]) // 2 + 1}}
+           if m.get("kind") == "drift" else {}),
     }
 
 
@@ -320,13 +343,13 @@ def coach_game(review: dict) -> dict:
             ply = int(item.get("ply"))
         except (TypeError, ValueError):
             continue
-        texts = [item.get("coach", ""), item.get("plan", ""), item.get("think", "")]
+        texts = [item.get("coach", "")]
         bad = [u for t in texts for u in unknown_moves(t, ok)]
         if bad:
             print(f"[coach-llm] ply {ply}: rejected, mentions moves not in the analysis: {bad}")
             rejected.append(ply)
             continue
-        out[str(ply)] = {"coach": texts[0], "plan": texts[1], "think": texts[2]}
+        out[str(ply)] = {"coach": texts[0]}
     lesson = data.get("lesson", "")
     if unknown_moves(lesson, ok):
         lesson = ""

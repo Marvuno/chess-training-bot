@@ -359,7 +359,7 @@ export default function DrillBody({ initial }) {
       <div className="col col-side">
         <section className="panel">
           <div className="panel-head">
-            <h2 className="panel-title">{st ? st.label : "Line Trainer"}</h2>
+            <h2 className="panel-title">{st ? st.label : "Opening Trainer"}</h2>
             <span className="panel-note">
               {st ? (st.done ? (st.final_eval ? <span className="eval-badge">Final: {st.final_eval}</span> : "Line Complete")
                              : myTurn ? "Your Move" : "") : ""}

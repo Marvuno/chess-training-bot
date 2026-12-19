@@ -658,7 +658,7 @@ def _handle_command(self, text: str, board: chess.Board) -> None:
     cmd = cmd.lstrip("-/")
     if getattr(self.profile, "serious", False):
         if cmd in ("best", "help"):
-            self.say("Commands Are Off in Tournament Games - Good Luck!")
+            self.say("Commands Are Off in Championship Games - Good Luck!")
         return
     try:
         if cmd == "best":

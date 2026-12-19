@@ -14,7 +14,7 @@ MAIN = ["LICHESS_BOT_TOKEN", "LICHESS_USERNAME", "GEMINI_API_KEY", "CLOCK_MINUTE
         "COACH_LEVEL", "IMPORT_PERF", "LICHESS_DB_RATINGS"]
 # Advanced settings and their defaults: kept only when you changed them
 ADVANCED = {
-    "STOCKFISH_PATH": None, "LICHESS_BOT_NAME": None, "BOT_DISPLAY_NAME": "Castle", "PUZZLES": "on", "PUZZLE_VERIFY_TIME": "0.8", "BACKUP": "on", "COACH": "on", "COACH_EMOJI": "on", "COACH_LLM": "on",
+    "STOCKFISH_PATH": None, "LICHESS_BOT_NAME": None, "BOT_DISPLAY_NAME": "Castle", "PUZZLES": "on", "PUZZLE_VERIFY_TIME": "0.8", "BACKUP": "on", "MAIA_MODEL": "23m", "MAIA_UCI_PATH": None, "COACH": "on", "COACH_EMOJI": "on", "COACH_LLM": "on",
     "GEMINI_MODEL": "gemini-flash-latest", "GEMINI_LITE_MODEL": "gemini-flash-lite-latest",
     "COACH_TIME": "0.3", "COACH_BEST_TIME": "1.0",
     "BOOK_MAX_PLY": "24", "BOOK_VARIETY": "0.5", "BOOK_MIN_SHARE": "0.03",

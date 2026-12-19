@@ -30,6 +30,53 @@ function arrowPolygon(x1, y1, x2, y2, w) {
           p(sx - px * w / 2, sy - py * w / 2)].join(" ");
 }
 
+// ---- sounds: synthesised (wood-like knocks), no audio files needed ----
+let _ctx = null;
+function audio() {
+  if (!_ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    _ctx = new AC();
+  }
+  if (_ctx.state === "suspended") _ctx.resume();
+  return _ctx;
+}
+function knock(delay, freq, gain, dur) {
+  const ctx = audio(); if (!ctx) return;
+  const t = ctx.currentTime + delay;
+  const len = Math.floor(ctx.sampleRate * dur);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 4);
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = freq; bp.Q.value = 3;
+  const g = ctx.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(bp); bp.connect(g); g.connect(ctx.destination); src.start(t);
+}
+function tone(delay, freq, gain, dur, type = "sine") {
+  const ctx = audio(); if (!ctx) return;
+  const t = ctx.currentTime + delay;
+  const o = ctx.createOscillator(); o.type = type; o.frequency.value = freq;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+const SFX = {
+  move: (d = 0) => knock(d, 1100, 1.4, 0.09),
+  capture: (d = 0) => { knock(d, 700, 1.8, 0.11); knock(d + 0.035, 1500, 1.0, 0.08); },
+  check: (d = 0) => { knock(d, 1100, 1.4, 0.09); tone(d + 0.02, 990, 0.06, 0.18); },
+  error: (d = 0) => { tone(d, 196, 0.08, 0.22, "triangle"); tone(d + 0.12, 165, 0.07, 0.25, "triangle"); },
+  done: (d = 0) => { tone(d, 660, 0.07, 0.25); tone(d + 0.15, 880, 0.07, 0.35); },
+};
+
+function soundFor(san) {
+  if (!san) return null;
+  if (/[+#]/.test(san)) return SFX.check;
+  if (san.includes("x")) return SFX.capture;
+  return SFX.move;
+}
+const soundPref = () => { try { return localStorage.getItem("reviewSound") !== "off"; } catch (e) { return true; } };
+
 async function post(url, body) {
   try {
     const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -57,6 +104,9 @@ export default function PuzzleBody({ initial }) {
   const [session, setSession] = useState({ done: 0, first: 0 });
   const [months, setMonths] = useState(6);
   const [jobMsg, setJobMsg] = useState(null);
+  const [sound, setSound] = useState(soundPref());
+  const toggleSound = (on) => { setSound(on); try { localStorage.setItem("reviewSound", on ? "on" : "off"); } catch (e) { /* ignore */ } };
+  const play = (fn, d = 0) => { if (sound && fn) fn(d); };
 
   const qs = useCallback(() => `phase=${phase}&source=${source}&tt=${tt ? 1 : 0}`, [phase, source, tt]);
 
@@ -65,6 +115,7 @@ export default function PuzzleBody({ initial }) {
     try {
       const r = await (await fetch(`/api/puzzles/next?${qs()}&skip=${encodeURIComponent(skip)}`)).json();
       setPz(r.puzzle); setSummary(r.summary || {});
+      if (r.puzzle && r.puzzle.prev) play(SFX.move);  // the opponent's move that set up the puzzle
     } catch (e) {
       setNote({ bad: true, text: `Couldn't Load a Puzzle (${e}).` });
     }
@@ -105,18 +156,21 @@ export default function PuzzleBody({ initial }) {
     const r = await post("/api/puzzles/answer", { id: pz.id, move: uci, first: tries === 0 });
     setLoading(false); setSel(null);
     if (r.error) { setNote({ bad: true, text: r.error }); return; }
-    if (r.illegal) { setNote({ bad: true, text: "That Move Isn't Legal Here." }); return; }
+    if (r.illegal) { play(SFX.error); setNote({ bad: true, text: "That Move Isn't Legal Here." }); return; }
     if (r.done) {
+      play(soundFor(r.move_san)); play(SFX.done, 0.18);
       setResult(r);
       setSession((s) => ({ done: s.done + 1, first: s.first + (tries === 0 ? 1 : 0) }));
       setNote({ good: true, text: tries === 0 ? (r.exact ? "Correct!" : "Correct - Also a Good Move.") : "Got It on the Second Try." });
       return;
     }
+    play(SFX.error);
     if (tries === 0) {
       setTries(1);
       setNote({ bad: true, text: r.same_as_game ? "That's What You Played in the Game. Look Again - One More Try." : "Not Quite. One More Try." });
     } else {
       const g = await post("/api/puzzles/answer", { id: pz.id, give_up: true });
+      play(soundFor(g.move_san), 0.45);
       setResult(g);
       setSession((s) => ({ done: s.done + 1, first: s.first }));
       setNote({ bad: true, text: "Not This Time - Here's the Move." });
@@ -125,6 +179,7 @@ export default function PuzzleBody({ initial }) {
 
   const giveUp = async () => {
     const g = await post("/api/puzzles/answer", { id: pz.id, give_up: true });
+    play(soundFor(g.move_san));
     setResult(g);
     setSession((s) => ({ done: s.done + 1, first: s.first }));
     setNote({ bad: true, text: "Here's the Move. It Comes Back Tomorrow." });
@@ -296,6 +351,9 @@ export default function PuzzleBody({ initial }) {
                     {result.punish ? <> Then: <span className="muted">{result.punish}</span></> : null}</p>
                 </div>
               )}
+              <label className="checkline" style={{ marginTop: 6 }}>
+                <input type="checkbox" checked={sound} onChange={(e) => toggleSound(e.target.checked)} /> Move Sounds
+              </label>
               <div className="pz-meta">
                 {pz.opponent ? `Vs ${pz.opponent}` : ""}{pz.date ? ` \u00b7 ${pz.date}` : ""}{pz.opening ? ` \u00b7 ${pz.opening}` : ""}
                 {pz.time_trouble ? <span className="pill" style={{ marginLeft: 8 }}>Time Trouble</span> : null}

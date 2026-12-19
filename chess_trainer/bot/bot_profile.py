@@ -45,6 +45,7 @@ class BotProfile:
     drill: bool = False      # opening-only games that stop at move DRILL_MOVES
     sideline: bool = True    # occasionally play an offbeat move (club-level or rare master)
     main_line_only: bool = False  # bot always plays the most-played book move
+    opponent: str = "stockfish"  # who picks the moves after the opening: "stockfish" or "maia"
     coach: bool = True       # in-game chat coach (mistakes, opening slips); stats are kept either way
     # set per game by tournament styles (bot/tournament_styles.py)
     serious: bool = False                     # tournament rules: no coach, no chat commands

@@ -145,10 +145,18 @@ def record_game(game: dict) -> None:
 
 
 # ---- report ------------------------------------------------------------------------
-def build_report() -> dict:
-    """Aggregate the log into what the report card page shows."""
+def engine_of(g: dict) -> str:
+    """Which engine Castle used after the opening ("stockfish" for games before Maia existed)."""
+    return "maia" if g.get("engine") == "maia" else "stockfish"
+
+
+def build_report(engine: str = "") -> dict:
+    """Aggregate the log into what the report card page shows.
+    engine: "" = all games, or "stockfish" / "maia" only. Ratings of the two engines are on
+    different scales (engine vs Lichess), so performance ratings are always per engine."""
     data = load()
-    games = data["games"]
+    all_games = data["games"]
+    games = [g for g in all_games if not engine or engine_of(g) == engine]
     by_opening: Dict[str, dict] = {}
     for g in games:
         name = g.get("opening") or "Unnamed / left book early"
@@ -175,6 +183,7 @@ def build_report() -> dict:
             row["acpl"].append(g["acpl"])
         if g.get("acpl_opening") is not None:
             row["acpl_opening"].append(g["acpl_opening"])
+        row.setdefault("engines", set()).add(engine_of(g))
         if g.get("bot_played_at"):
             row["bot"].append(g["bot_played_at"])
             if g.get("your_score") is not None:
@@ -206,9 +215,12 @@ def build_report() -> dict:
     for row in by_opening.values():
         row["accuracy"] = (round(100 * row["line_hits"] / row["line_moves"])
                            if row["line_moves"] else None)
-        row["avg_bot"] = round(sum(row["bot"]) / len(row["bot"])) if row["bot"] else None
+        mixed = len(row["engines"]) > 1   # two rating scales: no single average / performance
+        row["engine_label"] = " + ".join(sorted("Maia" if e == "maia" else "Stockfish" for e in row["engines"]))
+        row["engines"] = sorted(row["engines"])
+        row["avg_bot"] = round(sum(row["bot"]) / len(row["bot"])) if row["bot"] and not mixed else None
         from chess_trainer.review.analysis_stats import performance_rating
-        row["perf"] = performance_rating(row["perf_opp"], row["perf_sc"])
+        row["perf"] = None if mixed else performance_rating(row["perf_opp"], row["perf_sc"])
         row["avg_acc"] = {k: (round(sum(v) / len(v), 1) if v else None) for k, v in row["acc"].items()}
         row["avg_err"] = {k: (round(sum(v) / len(v), 1) if v else None) for k, v in row["err"].items()}
         row["score_pct"] = round(100 * sum(row["sc"]) / len(row["sc"])) if row["sc"] else None
@@ -243,8 +255,16 @@ def build_report() -> dict:
     total = len(games)
     from chess_trainer.review.analysis_stats import performance_rating
     rated = [g for g in games if g.get("bot_played_at") and g.get("your_score") is not None]
+    perf_by = {}
+    for e in ("stockfish", "maia"):
+        rs = [g for g in rated if engine_of(g) == e]
+        if rs:
+            perf_by[e] = {"perf": performance_rating([g["bot_played_at"] for g in rs], [g["your_score"] for g in rs]),
+                          "games": len(rs)}
     return {
-        "perf": performance_rating([g["bot_played_at"] for g in rated], [g["your_score"] for g in rated]),
+        "engine": engine,
+        "perf_by": perf_by,
+        "engine_counts": {e: sum(1 for g in all_games if engine_of(g) == e) for e in ("stockfish", "maia")},
         "openings": rows,
         "weak_spots": spots,
         "due_count": sum(1 for s in spots if not s["mastered"]),

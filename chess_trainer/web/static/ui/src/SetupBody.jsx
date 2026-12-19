@@ -231,6 +231,8 @@ export default function SetupBody({ initial }) {
   const [sideline, setSideline] = useState(!!initial.sideline);
   const [mainLineOnly, setMainLineOnly] = useState(!!initial.mainLineOnly);
   const [coach, setCoach] = useState(initial.coach !== false);
+  const maiaOk = !!initial.maiaAvailable;
+  const [opponent, setOpponent] = useState(maiaOk && initial.opponent === "maia" ? "maia" : "stockfish");
   const showUci = false;
 
   useEffect(() => {
@@ -485,6 +487,26 @@ export default function SetupBody({ initial }) {
                     {label}
                   </label>
                 ))}
+              </div>
+            </div>
+            <div>
+              <div className="sub-label">{BOT} Plays With</div>
+              <div className="sides" style={{ gridTemplateColumns: "repeat(2, 1fr)" }}>
+                {[["stockfish", "Stockfish"], ["maia", "Maia"]].map(([value, label]) => {
+                  const off = value === "maia" && !maiaOk;
+                  return (
+                    <label key={value} className={(opponent === value ? "side-opt is-on" : "side-opt") + (off ? " is-disabled" : "")}
+                           title={off ? "Maia-3 Is Not Installed - Optional, See README" : undefined}>
+                      <input type="radio" name="opponent" value={value} checked={opponent === value}
+                             disabled={off} onChange={() => setOpponent(value)} />
+                      {label}
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="field-hint" style={{ marginTop: 6 }}>
+                {maiaOk ? "After the Opening: Stockfish Plays Engine Moves; Maia Plays Moves Real Players Choose."
+                        : "Maia Is an Optional Install (See README)."}
               </div>
             </div>
           </div>

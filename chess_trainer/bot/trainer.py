@@ -45,6 +45,7 @@ from chess_trainer.openings import book_deepening
 from chess_trainer.review import analysis_stats
 from chess_trainer.bot import tournament, tournament_styles
 from chess_trainer.config import BOT_NAME
+from chess_trainer.bot import maia
 import dataclasses
 import random
 from opening_book import lichess_openings_explorer
@@ -384,6 +385,7 @@ def play_game(game_id, bot_profile: BotProfile):
         )
     engine = chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH)
     coach_ = None
+    maia_eng = None
     try:
         stream = robust_stream_game_state(game_id)
 
@@ -400,7 +402,7 @@ def play_game(game_id, bot_profile: BotProfile):
                 client.bots.post_message(
                     game_id, f"{tinfo['label']} - Game {tinfo['number']} - {tournament.STYLES[tinfo['style']]['name']}. "
                              f"Your Record: {tinfo['score']} (W-D-L). First to "
-                             f"{tournament.WINS_NEEDED} Wins. Tournament Rules: No Coach, No Commands. Good Luck!")
+                             f"{tournament.WINS_NEEDED} Wins. Championship Rules: No Coach, No Commands. Good Luck!")
             except Exception:
                 pass
         start_moves = start.get("state", {}).get("moves", "").split()
@@ -423,16 +425,39 @@ def play_game(game_id, bot_profile: BotProfile):
         user_color_name = "white" if user_color == chess.WHITE else "black"
         opponent = _player_id(start.get(user_color_name)) or "unknown"
 
-        # Strength comes from the saved, self-calibrating rating (+ slider offset).
-        base_rating = strength.current_rating()
+        # Who picks the moves after the opening: Stockfish (default) or Maia-3 (optional add-on).
+        # A Championship fixes it for all its games; otherwise the Play page setting.
+        kind = (tinfo or {}).get("opponent") or getattr(bot_profile, "opponent", "stockfish")
+        maia_note = None
+        if kind == "maia":
+            try:
+                maia_eng = maia.start()
+            except Exception as e:
+                print(f"[maia] couldn't start Maia-3, playing Stockfish instead: {e}")
+                maia_note = "Maia Couldn't Start - Playing Stockfish This Game."
+                kind = "stockfish"
+
+        # Strength comes from the saved, self-calibrating rating for that engine (+ slider offset).
+        base_rating = strength.current_rating(kind)
         settings = strength.settings_for(base_rating + bot_profile.challenge, TIME_PER_MOVE)
         engine.configure({"Threads": 4})
         strength.configure_engine(engine, settings)
+        played_at = settings.rating
+        if kind == "maia":
+            played_at = strength._clamp(base_rating + bot_profile.challenge, "maia")
+            maia.configure(maia_eng, played_at, base_rating)
+        engine_name = "Maia" if kind == "maia" else "Stockfish"
         print(
             f"Playing as {'White' if bot_profile.our_color else 'Black'} vs {opponent}; "
-            f"bot rating {base_rating}, playing at {settings.rating}"
-            + (f" (random-move chance {settings.random_move_prob:.0%})" if settings.random_move_prob else "")
+            f"{engine_name} rating {base_rating}, playing at {played_at}"
+            + (f" (random-move chance {settings.random_move_prob:.0%})"
+               if settings.random_move_prob and kind == "stockfish" else "")
         )
+        if maia_note:
+            try:
+                client.bots.post_message(game_id, maia_note)
+            except Exception:
+                pass
 
         coach_ = coach.Coach(
             client, game_id, user_color, bot_profile,
@@ -443,7 +468,7 @@ def play_game(game_id, bot_profile: BotProfile):
         drill_plies = DRILL_MOVES * 2
         if coach_.enabled:
             mode = f" Drill: Opening Only, Stops at Move {DRILL_MOVES}." if drill else ""
-            coach_.say(f"Coach On. {BOT_NAME}'s Strength {settings.rating}.{mode} Type --best on Your Turn for the Top 3 Moves.")
+            coach_.say(f"Coach On. {BOT_NAME} Plays With {engine_name} at {played_at}.{mode} Type --best on Your Turn for the Top 3 Moves.")
 
         def announce_line():
             if not line["path"]:
@@ -614,7 +639,16 @@ def play_game(game_id, bot_profile: BotProfile):
                     chosen, source = alt, "sideline"
             if not chosen:
                 chosen = None
-                if getattr(bot_profile, "aggressive", False) and settings.limit_strength is not None \
+                if kind == "maia":
+                    try:
+                        if getattr(bot_profile, "aggressive", False):
+                            chosen = tournament_styles.aggressive_maia_move(
+                                maia.top_moves(maia_eng, board, 5), coach_._ensure_engine() or engine, board)
+                        chosen = chosen or maia.choose_move(maia_eng, board)
+                    except Exception as e:
+                        print(f"[maia] move failed, Stockfish moves instead: {e}")
+                        chosen = None
+                elif getattr(bot_profile, "aggressive", False) and settings.limit_strength is not None \
                         and settings.random_move_prob == 0:
                     chosen = tournament_styles.aggressive_move(engine, board, settings.move_time)
                 chosen = chosen or strength.choose_move(engine, board, settings)
@@ -629,7 +663,7 @@ def play_game(game_id, bot_profile: BotProfile):
                         why = ("We Left Today's Opening Line" if node.get("children")
                                else "Opening Book Ended")
                         coach_.say(f"{coach_.sym['book']} {why} at Move {board.fullmove_number}"
-                                   f" - I'm Playing Stockfish From Here.")
+                                   f" - I'm Playing {engine_name} From Here.")
             track_level(board)
             offer = source == "engine" and want_to_offer_draw(board)
             draw_state["moved_at"] = len(board.move_stack)
@@ -749,11 +783,11 @@ def play_game(game_id, bot_profile: BotProfile):
         elif allowed and opponent.casefold() != allowed:
             print(f"Not updating bot rating: opponent {opponent} isn't {bot_profile.allowed_username}.")
         else:
-            old, rating_after = strength.record_result(game_id, opponent, score, settings.rating)
-            print(f"Bot rating {old} -> {rating_after}")
+            old, rating_after = strength.record_result(game_id, opponent, score, played_at, user_color_name, kind)
+            print(f"{engine_name} rating {old} -> {rating_after}")
             if coach_ is not None and coach_.enabled:
                 extra = f" I Played a Sideline at {sideline_info['used']}." if sideline_info["used"] else ""
-                coach_.say(f"Good Game. {BOT_NAME}'s Rating {old} -> {rating_after}.{extra}")
+                coach_.say(f"Good Game. {BOT_NAME}'s {engine_name} Rating {old} -> {rating_after}.{extra}")
 
         # ---- training log (report card) ----
         if score is not None and not (allowed and opponent.casefold() != allowed):
@@ -771,12 +805,13 @@ def play_game(game_id, bot_profile: BotProfile):
                     "your_score": score,
                     "drill": drill,
                     "sideline": sideline_info["used"],
-                    "bot_played_at": settings.rating,
+                    "bot_played_at": played_at,
+                    "engine": kind,
                     "bot_rating_after": rating_after,
                     "tournament": ({"id": tinfo["id"], "label": tinfo["label"], "number": tinfo["number"],
                                     "style": tinfo["style"]} if tinfo else None),
                     # rating before the game = the bot's estimate of your strength
-                    "expected": round(analysis_stats.expected_score(base_rating, settings.rating), 3),
+                    "expected": round(analysis_stats.expected_score(base_rating, played_at), 3),
                     "eval12": coach_.eval_at_ply(24),
                     "book_exit": _bot_game_book_exit(moves, user_color, coach_),
                     **summ,
@@ -795,20 +830,22 @@ def play_game(game_id, bot_profile: BotProfile):
                                "A New Trophy for Your Cabinet.")
                     elif t.get("winner") == "bot":
                         msg = (f"{tinfo['label']}: {BOT_NAME} Wins - Your Record {tournament.wdl(t)} (W-D-L). "
-                               "Start a New Tournament for Revenge!")
+                               "Challenge Me to a New Championship for Revenge!")
                     else:
                         msg = (f"{tinfo['label']}: Your Record {tournament.wdl(t)} (W-D-L). "
-                               "Next Game From the Tournament Page.")
+                               "Next Game From the Championship Page.")
                     client.bots.post_message(game_id, msg)
             except Exception as e:
                 print(f"[tournament] couldn't record game: {e}")
     finally:
         if coach_ is not None:
             coach_.close()
-        try:
-            engine.quit()
-        except Exception:
-            pass
+        for eng in (engine, maia_eng):
+            try:
+                if eng is not None:
+                    eng.quit()
+            except Exception:
+                pass
 
 ###############################################
 #   Reconnecting to games already in progress
@@ -916,7 +953,7 @@ def create_tournament_challenge(username: str):
     Returns (url, user_color) or (None, reason)."""
     t = tournament.active()
     if not t:
-        return None, "No Active Tournament"
+        return None, "No Active Championship"
     color = tournament.next_user_color(t)
     res = create_challenge(username, color, tournament.CLOCK_MINUTES, tournament.CLOCK_INCREMENT, want_id=True)
     if not res or not res[0]:

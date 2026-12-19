@@ -1,4 +1,6 @@
-"""Tournaments: a first-to-N-wins match against the bot.
+"""Championships (code name "tournament"): a first-to-N-wins match against the bot.
+
+User-facing name: "Championship #N". Internal names (module, routes, tournaments.json) stay "tournament".
 
 Rules
   * First to WINS_NEEDED (3) wins; draws are recorded but don't count.
@@ -87,11 +89,11 @@ def trophies() -> list:
 
 
 def label(t: dict) -> str:
-    return f"Tournament #{t['id']}"
+    return f"Championship #{t['id']}"
 
 
 # ---- lifecycle ----------------------------------------------------------------------
-def start(style: str, fixed_line: Optional[dict] = None) -> dict:
+def start(style: str, fixed_line: Optional[dict] = None, opponent: str = "stockfish") -> dict:
     if style not in STYLES:
         raise ValueError("Unknown Style")
     if style == "fixed" and not (fixed_line and fixed_line.get("path")):
@@ -99,7 +101,7 @@ def start(style: str, fixed_line: Optional[dict] = None) -> dict:
     with _LOCK:
         data = _load()
         if data["active"]:
-            raise ValueError("A Tournament Is Already Running - Finish or Abandon It First")
+            raise ValueError("A Championship Is Already Running - Finish or Abandon It First")
         t = {
             "id": data["next_id"], "style": style, "style_name": STYLES[style]["name"],
             "fixed_line": fixed_line if style == "fixed" else None,
@@ -107,6 +109,7 @@ def start(style: str, fixed_line: Optional[dict] = None) -> dict:
             "first_color": random.choice(["white", "black"]),
             "wins_needed": WINS_NEEDED, "clock": f"{int(CLOCK_MINUTES)}+{CLOCK_INCREMENT}",
             "you": 0, "bot": 0, "draws": 0, "games": [], "pending": None, "winner": None,
+            "opponent": "maia" if opponent == "maia" else "stockfish",
         }
         data["next_id"] += 1
         data["active"] = t
@@ -181,7 +184,7 @@ def game_info(game_id: str) -> Optional[dict]:
         return None
     return {"id": t["id"], "label": label(t), "number": t["pending"]["number"],
             "user_color": t["pending"]["user_color"], "style": t["style"],
-            "fixed_line": t.get("fixed_line"), "score": wdl(t)}
+            "fixed_line": t.get("fixed_line"), "score": wdl(t), "opponent": t.get("opponent") or "stockfish"}
 
 
 def record(game_id: str, score: Optional[float], opening: str = "") -> Optional[dict]:

@@ -1,4 +1,4 @@
-"""Line Trainer: drill an opening move by move, without playing a full game.
+"""Opening Trainer: drill an opening move by move, without playing a full game.
 
 You play your side; every move is checked against the line:
   * before the opening is reached: its main move order;

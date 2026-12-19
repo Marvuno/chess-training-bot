@@ -174,3 +174,24 @@ def aggressive_move(engine, board: chess.Board, move_time: float) -> Optional[st
     ok = [(m, cp) for m, cp in cands if best_cp - cp <= AGGRESSIVE_MARGIN]
     ok.sort(key=lambda mc: (-_forcing_score(board, mc[0]), -mc[1]))
     return ok[0][0].uci()
+
+
+def aggressive_maia_move(candidates, stockfish, board: chess.Board) -> Optional[str]:
+    """Maia + Aggressive: among Maia's likely human moves, the most forcing one that
+    Stockfish says loses at most AGGRESSIVE_MARGIN versus the best of them."""
+    if not candidates or stockfish is None:
+        return None
+    try:
+        roots = [chess.Move.from_uci(u) for u in candidates]
+        infos = stockfish.analyse(board, chess.engine.Limit(time=0.3), multipv=len(roots), root_moves=roots)
+    except Exception as e:
+        print(f"[aggressive] maia check failed: {e}")
+        return None
+    infos = infos if isinstance(infos, list) else [infos]
+    cands = [(i["pv"][0], i["score"].pov(board.turn).score(mate_score=10000)) for i in infos if i.get("pv")]
+    if not cands:
+        return None
+    best_cp = max(cp for _, cp in cands)
+    ok = [(m, cp) for m, cp in cands if best_cp - cp <= AGGRESSIVE_MARGIN]
+    ok.sort(key=lambda mc: (-_forcing_score(board, mc[0]), -mc[1]))
+    return ok[0][0].uci()

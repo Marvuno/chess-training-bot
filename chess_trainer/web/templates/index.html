@@ -21,10 +21,12 @@
           <span class="stat-dot"></span>{{ book_label }}
         </span>
         <span class="stat {{ 'is-on' if engine_available else 'is-off' }}"
-              title="{{ 'Stockfish Engine Detected.' if engine_available else 'Stockfish Not Found — Install It or Set STOCKFISH_PATH.' }}">
+              title="{{ engine_detail if engine_available else 'Stockfish Not Found — Install It or Set STOCKFISH_PATH.' }}">
           <span class="stat-dot"></span>{{ engine_label }}
         </span>
-        <span class="stat stat-version" title="Installed Version">Version {{ app_version }}</span>
+        <span class="stat {{ 'is-on' if maia_available else 'is-muted' }}" title="{{ maia_detail }}">
+          <span class="stat-dot"></span>{{ maia_label }}
+        </span>
       </div>
     </header>
 
@@ -41,6 +43,8 @@
         "sideline": {{ (sideline|default(false))|tojson }},
         "mainLineOnly": {{ (main_line_only|default(false))|tojson }},
         "coach": {{ (coach|default(true))|tojson }},
+        "opponent": {{ (opponent|default('stockfish'))|tojson }},
+        "maiaAvailable": {{ maia_available|tojson }},
         "repertoire": {{ (repertoire|default({}))|tojson }}
       }
     </script>

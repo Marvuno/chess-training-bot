@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="/static/favicon.ico">
-  <title>Tournament - {{ bot_name }}</title>
+  <title>Championship - {{ bot_name }}</title>
   {% include "_style.html" %}
 </head>
 <body>
@@ -27,7 +27,7 @@
     {% include "_nav.html" %}
     <header class="masthead">
       <div>
-        <div class="masthead-title">Tournament</div>
+        <div class="masthead-title">Championship</div>
         <div class="masthead-sub">First to {{ wins_needed }} Wins Against {{ bot_name }}, {{ clock }}, Colours Alternate</div>
       </div>
       <div class="masthead-meta">
@@ -40,7 +40,7 @@
 
     {% if t %}
       <section class="scoreboard">
-        <div class="sb-title">{{ "Tournament #" ~ t.id }} <span>{{ t.style_name }}</span></div>
+        <div class="sb-title">{{ "Championship #" ~ t.id }} <span>{{ t.style_name }} &middot; {{ 'Maia' if t.opponent == 'maia' else 'Stockfish' }}</span></div>
         <div class="sb-score">
           <div class="sb-side">
             <div class="sb-name">You</div>
@@ -66,14 +66,14 @@
           {% endif %}
         </div>
         <div class="sb-actions">
-          <form method="post" action="/tournament/next"><button class="btn btn-primary btn-lg" type="submit">Play Next Game</button></form>
-          <form method="post" action="/tournament/abandon"
-                onsubmit="return confirm('Abandon this tournament? It moves to History without a result.')">
-            <button class="btn btn-ghost" type="submit">Abandon Tournament</button>
+          <form method="post" action="/championship/next"><button class="btn btn-primary btn-lg" type="submit">Play Next Game</button></form>
+          <form method="post" action="/championship/abandon"
+                onsubmit="return confirm('Abandon this championship? It moves to History without a result.')">
+            <button class="btn btn-ghost" type="submit">Abandon Championship</button>
           </form>
         </div>
         {% if t.fixed_line %}<div class="sb-note">Opening: {{ t.fixed_line.name or 'Custom Line' }}</div>{% endif %}
-        <p class="sb-rules">Tournament Rules: No In-Game Coach and No Chat Commands. Draws Are Recorded but Don't Count as Wins.
+        <p class="sb-rules">Championship Rules: No In-Game Coach and No Chat Commands. Draws Are Recorded but Don't Count as Wins.
           {{ bot_name }}'s Rating Keeps Adjusting After Every Game. Pause Any Time &mdash; Progress Is Saved.</p>
       </section>
 
@@ -103,8 +103,8 @@
         {% endif %}
       </section>
     {% else %}
-      <form class="panel" method="post" action="/tournament/start" id="start-form">
-        <div class="panel-head"><h2 class="panel-title">Start a Tournament</h2>
+      <form class="panel" method="post" action="/championship/start" id="start-form">
+        <div class="panel-head"><h2 class="panel-title">Start a Championship</h2>
           <span class="panel-note">First to {{ wins_needed }} Wins, {{ clock }}</span></div>
         <div class="style-grid">
           {% for key, s in styles.items() %}
@@ -123,23 +123,40 @@
           <div id="fixed-chosen" class="sb-note"></div>
           <input type="hidden" name="fixed_line" id="fixed-line">
         </div>
-        <div class="start-row"><button class="btn btn-primary btn-lg" type="submit">Start Tournament</button></div>
+        <div class="sub-label" style="margin-top:14px">{{ bot_name }} Plays With</div>
+        <div class="sides" style="grid-template-columns: repeat(2, 1fr); max-width: 360px">
+          <label class="side-opt is-on" data-opp><input type="radio" name="opponent" value="stockfish" checked>Stockfish</label>
+          <label class="side-opt{{ '' if maia_available else ' is-disabled' }}" data-opp
+                 title="{{ '' if maia_available else 'Maia-3 Is Not Installed - Optional, See README' }}">
+            <input type="radio" name="opponent" value="maia" {{ '' if maia_available else 'disabled' }}>Maia</label>
+        </div>
+        <div class="field-hint" style="margin-top:6px">Used for Every Game of This Championship.</div>
+        <div class="start-row"><button class="btn btn-primary btn-lg" type="submit">Start Championship</button></div>
+        <script>
+          document.querySelectorAll('[data-opp] input').forEach(function (r) {
+            r.addEventListener('change', function () {
+              document.querySelectorAll('[data-opp]').forEach(function (l) {
+                l.classList.toggle('is-on', l.querySelector('input').checked);
+              });
+            });
+          });
+        </script>
       </form>
     {% endif %}
 
     <section class="cabinet">
       <div class="panel-head"><h2 class="panel-title">Trophy Cabinet</h2>
-        <span class="panel-note">{{ trophies|length }} Tournament{{ '' if trophies|length == 1 else 's' }} Won</span></div>
+        <span class="panel-note">{{ trophies|length }} Championship{{ '' if trophies|length == 1 else 's' }} Won</span></div>
       {% if not trophies %}
-        <p class="empty-note">Win a Tournament to Place Your First Trophy Here.</p>
+        <p class="empty-note">Win a Championship to Place Your First Trophy Here.</p>
       {% else %}
         <div class="shelf">
           {% for tr in trophies %}
             <div class="trophy">
               {{ trophy(72) }}
               <div class="plaque">
-                <b>Tournament #{{ tr.id }}</b>
-                <span>{{ tr.style_name }}</span>
+                <b>Championship #{{ tr.id }}</b>
+                <span>{{ tr.style_name }} &middot; {{ 'Maia' if tr.opponent == 'maia' else 'Stockfish' }}</span>
                 <span class="plaque-score">{{ tr.you }}-{{ tr.draws }}-{{ tr.bot }} (W-D-L)</span>
                 <span class="muted">{{ (tr.ended or '')[:10] }}</span>
               </div>
@@ -154,10 +171,11 @@
       <section class="panel">
         <div class="panel-head"><h2 class="panel-title">History</h2></div>
         <table class="rc">
-          <thead><tr><th>Tournament</th><th>Style</th><th>Result</th><th>Record (W-D-L)</th><th>Ended</th></tr></thead>
+          <thead><tr><th>Championship</th><th>Style</th><th>Engine</th><th>Result</th><th>Record (W-D-L)</th><th>Ended</th></tr></thead>
           <tbody>
           {% for h in others %}
             <tr><td>#{{ h.id }}</td><td>{{ h.style_name }}</td>
+              <td>{{ 'Maia' if h.opponent == 'maia' else 'Stockfish' }}</td>
               <td>{{ (bot_name ~ ' Won') if h.winner == 'bot' else 'Abandoned' }}</td>
               <td class="wdl">{{ h.you }}-{{ h.draws }}-{{ h.bot }}</td>
               <td class="muted">{{ h.ended }}</td></tr>
