@@ -34,6 +34,7 @@ from chess_trainer.bot.trainer import (
 from chess_trainer.bot.bot_profile import BotProfile, white_openings, black_openings
 from chess_trainer.bot.strength import current_rating
 from chess_trainer.training import repertoire_store
+from chess_trainer.config import BOT_NAME
 
 app = Flask(__name__)
 # Pre-fill "Your Lichess username" from .env (LICHESS_USERNAME) so you don't
@@ -110,7 +111,7 @@ def setup_status() -> dict:
         + (" \u00b7 Deepening\u2026" if DEEPEN_STATE["running"] else ""),
         "engine_available": engine_available,
         "engine_label": (f"Stockfish {version}" if version else "Stockfish")
-        + f" \u00b7 Bot Rating {current_rating()}",
+        + f" \u00b7 {BOT_NAME} Rating {current_rating()}",
     }
 
 
@@ -252,7 +253,29 @@ def _inject_repertoire():
                 l["name"] = opening_index.name_for_path(l.get("path") or []) or None
     except Exception:
         pass
-    return {"repertoire": {"lines": data["lines"], "recent": data["recent"]}}
+    from chess_trainer.config import VERSION
+    return {"repertoire": {"lines": data["lines"], "recent": data["recent"]}, "bot_name": BOT_NAME,
+            "app_version": VERSION}
+
+
+def _tournament_record(game_id):
+    """Jinja helper: the tournament W-D-L standing right after this game."""
+    try:
+        from chess_trainer.bot import tournament
+        return tournament.record_after_game(game_id)
+    except Exception:
+        return None
+
+
+app.jinja_env.globals["tournament_record"] = _tournament_record
+
+
+def _running_records(t):
+    from chess_trainer.bot import tournament
+    return tournament.running_records(t)
+
+
+app.jinja_env.globals["running_records"] = _running_records
 
 
 @app.route("/", methods=["GET", "POST"])
@@ -337,7 +360,7 @@ def profile() -> str:
         "index.html",
         white_options=white,
         black_options=black,
-        message="Bot profile saved, ready for challenges!" + (f" {note}" if note else ""),
+        message="Settings Saved - " + BOT_NAME + " Is Ready for Challenges!" + (f" {note}" if note else ""),
         challenge=PROFILE.challenge,
         username=PROFILE.allowed_username or "",
         allow_all=PROFILE.allow_all_challengers,
@@ -508,6 +531,81 @@ def tournament_abandon():
     return redirect(url_for("tournament_page", msg=f"{tournament.label(t)} Abandoned." if t else ""))
 
 
+# ---- puzzles -------------------------------------------------------------------
+def _puzzle_filters(src) -> dict:
+    return {"include_tt": str(src.get("tt", "")).lower() in ("1", "true", "on"),
+            "phase": src.get("phase") or "", "source": src.get("source") or ""}
+
+
+@app.route("/puzzles")
+def puzzles_page():
+    from chess_trainer.training import puzzles
+    from chess_trainer.review import lichess_import
+    games = lichess_import.load_store()["games"]
+    return render_template("puzzles.html", state={
+        "summary": puzzles.summary(), "imported": len(games), "job": puzzles.STATE})
+
+
+@app.route("/api/puzzles/next")
+def puzzles_next():
+    from chess_trainer.training import puzzles
+    f = _puzzle_filters(request.args)
+    p = puzzles.next_puzzle(skip=request.args.get("skip", ""), **f)
+    return jsonify({"puzzle": puzzles.public(p) if p else None, "summary": puzzles.summary(**f)})
+
+
+@app.route("/api/puzzles/answer", methods=["POST"])
+def puzzles_answer():
+    """Body: {id, move (uci), first (bool: first try), give_up (bool)}."""
+    from chess_trainer.training import puzzles
+    from chess_trainer.config import stockfish_path
+    body = request.get_json(silent=True) or {}
+    pid = body.get("id", "")
+    p = puzzles.get(pid)
+    if not p:
+        return jsonify({"error": "Puzzle Not Found"}), 404
+    reveal = {k: p.get(k) for k in ("best", "best_san", "line", "played_san", "punish",
+                                     "win_best", "win_played")}
+
+    def after(uci):  # the position once the answer is on the board
+        import chess
+        b = chess.Board(p["fen"])
+        b.push(chess.Move.from_uci(uci))
+        return {"fen_after": b.fen(), "last": [uci[:2], uci[2:4]]}
+    if body.get("give_up"):
+        puzzles.record(pid, False)
+        return jsonify({"correct": False, "done": True, **reveal, **after(p["best"])})
+    res = puzzles.check(pid, body.get("move", ""), stockfish_path())
+    if res.get("illegal") or res.get("error"):
+        return jsonify(res)
+    if res.get("correct"):
+        puzzles.record(pid, bool(body.get("first")))
+        return jsonify({**res, "done": True, **reveal, **after(body.get("move", ""))})
+    if body.get("first"):
+        pass  # one more try; the result is recorded when it ends
+    return jsonify({**res, "done": False})
+
+
+@app.route("/api/puzzles/retire", methods=["POST"])
+def puzzles_retire():
+    from chess_trainer.training import puzzles
+    puzzles.retire((request.get_json(silent=True) or {}).get("id", ""))
+    return jsonify({"ok": True})
+
+
+@app.route("/api/puzzles/backfill", methods=["POST"])
+def puzzles_backfill():
+    from chess_trainer.training import puzzles
+    months = int((request.get_json(silent=True) or {}).get("months") or 6)
+    return jsonify({"message": puzzles.start_backfill(max(1, min(months, 120)))})
+
+
+@app.route("/api/puzzles/status")
+def puzzles_status():
+    from chess_trainer.training import puzzles
+    return jsonify({"job": puzzles.STATE, "summary": puzzles.summary(**_puzzle_filters(request.args))})
+
+
 @app.route("/review")
 def review_list():
     """Pick a game to review (bot games and imported Lichess games)."""
@@ -595,6 +693,14 @@ def import_games():
 
 def run_server() -> None:
     """Start the frontend server and launch the default browser."""
+    from chess_trainer.config import VERSION, backup_data
+    print(f"[app] {BOT_NAME} Chess Training Bot - version {VERSION}")
+    try:
+        b = backup_data()
+        if b:
+            print(f"[backup] data backed up to {b}")
+    except Exception as e:
+        print(f"[backup] couldn't back up data/: {e}")
     threading.Timer(1, lambda: webbrowser.open("http://localhost:8000/")).start() # timer of 1 so we don't see a "connection refused" before Flask starts serving
 
     app.run(host="localhost", port=8000)

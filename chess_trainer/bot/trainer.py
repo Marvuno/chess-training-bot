@@ -44,6 +44,7 @@ from chess_trainer.training import training_log
 from chess_trainer.openings import book_deepening
 from chess_trainer.review import analysis_stats
 from chess_trainer.bot import tournament, tournament_styles
+from chess_trainer.config import BOT_NAME
 import dataclasses
 import random
 from opening_book import lichess_openings_explorer
@@ -398,7 +399,7 @@ def play_game(game_id, bot_profile: BotProfile):
             try:
                 client.bots.post_message(
                     game_id, f"{tinfo['label']} - Game {tinfo['number']} - {tournament.STYLES[tinfo['style']]['name']}. "
-                             f"Score: You {tinfo['score'].replace('-', ' - ')} Bot. First to "
+                             f"Your Record: {tinfo['score']} (W-D-L). First to "
                              f"{tournament.WINS_NEEDED} Wins. Tournament Rules: No Coach, No Commands. Good Luck!")
             except Exception:
                 pass
@@ -442,7 +443,7 @@ def play_game(game_id, bot_profile: BotProfile):
         drill_plies = DRILL_MOVES * 2
         if coach_.enabled:
             mode = f" Drill: Opening Only, Stops at Move {DRILL_MOVES}." if drill else ""
-            coach_.say(f"Coach On. Bot Strength {settings.rating}.{mode} Type --best on Your Turn for the Top 3 Moves.")
+            coach_.say(f"Coach On. {BOT_NAME}'s Strength {settings.rating}.{mode} Type --best on Your Turn for the Top 3 Moves.")
 
         def announce_line():
             if not line["path"]:
@@ -752,7 +753,7 @@ def play_game(game_id, bot_profile: BotProfile):
             print(f"Bot rating {old} -> {rating_after}")
             if coach_ is not None and coach_.enabled:
                 extra = f" I Played a Sideline at {sideline_info['used']}." if sideline_info["used"] else ""
-                coach_.say(f"Good Game. Bot Rating {old} -> {rating_after}.{extra}")
+                coach_.say(f"Good Game. {BOT_NAME}'s Rating {old} -> {rating_after}.{extra}")
 
         # ---- training log (report card) ----
         if score is not None and not (allowed and opponent.casefold() != allowed):
@@ -790,13 +791,14 @@ def play_game(game_id, bot_profile: BotProfile):
                                       if coach_ is not None else "")
                 if t and score is not None:
                     if t.get("winner") == "you":
-                        msg = f"{tinfo['label']}: You Win {t['you']} - {t['bot']}! A New Trophy for Your Cabinet."
+                        msg = (f"{tinfo['label']}: You Win With a {tournament.wdl(t)} Record (W-D-L)! "
+                               "A New Trophy for Your Cabinet.")
                     elif t.get("winner") == "bot":
-                        msg = f"{tinfo['label']}: I Win {t['bot']} - {t['you']}. Start a New Tournament for Revenge!"
+                        msg = (f"{tinfo['label']}: {BOT_NAME} Wins - Your Record {tournament.wdl(t)} (W-D-L). "
+                               "Start a New Tournament for Revenge!")
                     else:
-                        msg = (f"{tinfo['label']}: You {t['you']} - {t['bot']} Bot"
-                               + (f" ({t['draws']} Draws)" if t["draws"] else "")
-                               + ". Next Game From the Tournament Page.")
+                        msg = (f"{tinfo['label']}: Your Record {tournament.wdl(t)} (W-D-L). "
+                               "Next Game From the Tournament Page.")
                     client.bots.post_message(game_id, msg)
             except Exception as e:
                 print(f"[tournament] couldn't record game: {e}")

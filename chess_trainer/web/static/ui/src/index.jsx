@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import SetupBody from "./SetupBody";
 import DrillBody from "./DrillBody";
 import ReviewBody from "./ReviewBody";
+import PuzzleBody from "./PuzzleBody";
 
 function readState() {
   const tag = document.getElementById("initial-state");
@@ -28,4 +29,10 @@ if (reviewEl) {
   let st = {};
   try { st = JSON.parse(document.getElementById("review-state").textContent); } catch (e) { st = {}; }
   createRoot(reviewEl).render(<ReviewBody initial={st} />);
+}
+const puzzleEl = document.getElementById("puzzle-root");
+if (puzzleEl) {
+  let st = {};
+  try { st = JSON.parse(document.getElementById("puzzle-state").textContent); } catch (e) { st = {}; }
+  createRoot(puzzleEl).render(<PuzzleBody initial={st} />);
 }

@@ -48,8 +48,10 @@ def save_setup(lines: List[dict], settings: dict) -> None:
     with _LOCK:
         data = load()
         data["lines"] = [c for c in (_clean(l) for l in lines) if c]
-        data["settings"] = {k: settings[k] for k in ("color", "drill", "sideline", "main_line_only", "coach") if k in settings}
+        data["settings"].update({k: settings[k] for k in ("color", "drill", "sideline", "main_line_only", "coach")
+                                 if k in settings})
         _save(data)
+
 
 
 def remove(path: List[str]) -> None:

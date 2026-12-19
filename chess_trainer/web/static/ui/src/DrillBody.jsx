@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+const BOT = (typeof window !== "undefined" && window.BOT_NAME) || "Castle";
 
 // Cburnett piece images (see static/pieces/README.txt)
 const pieceSrc = (p) => `/static/pieces/${p === p.toUpperCase() ? "w" : "b"}${p.toUpperCase()}.svg`;
@@ -350,7 +351,7 @@ export default function DrillBody({ initial }) {
             Your Moves Are Checked Against the Main Line (the Most-Played Master Move After the Opening Is Reached).
             The Opponent Plays Common Master Replies, or With Club Moves, Replies Weighted by How Often 1800&ndash;2500
             Lichess Players Choose Them (Including Their Odd Choices). Out of the Book, Stockfish Judges Your Reply
-            (Within 0.3 of the Best Counts). Mistakes Become Weak Spots and Come Back in Drills and Bot Games.
+            (Within 0.3 of the Best Counts). Mistakes Become Weak Spots and Come Back in Drills and Games vs {BOT}.
           </p>
         </section>
       </div>

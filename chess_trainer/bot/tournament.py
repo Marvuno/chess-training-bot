@@ -34,15 +34,15 @@ CLOCK_MINUTES = float(os.getenv("TOURNAMENT_CLOCK_MINUTES", "30"))
 CLOCK_INCREMENT = int(os.getenv("TOURNAMENT_CLOCK_INCREMENT", "0"))
 
 STYLES = {
-    "standard": {"name": "Standard AI",
+    "standard": {"name": "Standard",
                  "blurb": "Plays the Most-Played Master Moves: a Mainstream Opening Each Game, by the Book."},
-    "drilled": {"name": "Drilled AI",
+    "drilled": {"name": "Drilled",
                 "blurb": "Has Studied You: Aims for the Openings and Positions You Handle Worst, and Tests You "
                          "With a Sound Sideline Each Game."},
-    "fixed": {"name": "Fixed AI",
+    "fixed": {"name": "Fixed Openings",
               "blurb": "Plays the One Opening You Choose, Every Game, With Both Colours. Normal Play Once You "
                        "Leave the Book."},
-    "aggressive": {"name": "Aggressive AI",
+    "aggressive": {"name": "Aggressive",
                    "blurb": "Loves Gambits and Sharp Lines, and Prefers Checks, Captures and Attacks When They "
                             "Cost Almost Nothing."},
 }
@@ -60,6 +60,10 @@ def _load() -> dict:
     data.setdefault("next_id", 1)
     data.setdefault("active", None)
     data.setdefault("finished", [])
+    # style names come from STYLES, so renamed styles show the new name on old records too
+    for t in ([data["active"]] if data["active"] else []) + data["finished"]:
+        if t.get("style") in STYLES:
+            t["style_name"] = STYLES[t["style"]]["name"]
     return data
 
 
@@ -91,7 +95,7 @@ def start(style: str, fixed_line: Optional[dict] = None) -> dict:
     if style not in STYLES:
         raise ValueError("Unknown Style")
     if style == "fixed" and not (fixed_line and fixed_line.get("path")):
-        raise ValueError("Choose the Opening for the Fixed AI First")
+        raise ValueError("Choose the Opening for Fixed Openings First")
     with _LOCK:
         data = _load()
         if data["active"]:
@@ -140,6 +144,36 @@ def set_pending(challenge_id: str, user_color: str) -> None:
             _save(data)
 
 
+def wdl(t: dict) -> str:
+    """The user's record as Wins-Draws-Losses, e.g. "2-1-0"."""
+    return f"{t.get('you', 0)}-{t.get('draws', 0)}-{t.get('bot', 0)}"
+
+
+def running_records(t: dict) -> dict:
+    """{game number: "W-D-L" standing right after that game}."""
+    w = d = l = 0
+    out = {}
+    for g in sorted(t.get("games", []), key=lambda g: g["number"]):
+        if g["score"] == 1:
+            w += 1
+        elif g["score"] == 0:
+            l += 1
+        else:
+            d += 1
+        out[g["number"]] = f"{w}-{d}-{l}"
+    return out
+
+
+def record_after_game(game_id: str) -> Optional[str]:
+    """The tournament standing (W-D-L) right after a given game, if it was a tournament game."""
+    data = _load()
+    for t in ([data["active"]] if data.get("active") else []) + data.get("finished", []):
+        for g in t.get("games", []):
+            if g.get("game_id") == game_id:
+                return running_records(t).get(g["number"])
+    return None
+
+
 def game_info(game_id: str) -> Optional[dict]:
     """If ``game_id`` is the active tournament's current game: {tournament, number, user_color, style...}."""
     t = active()
@@ -147,7 +181,7 @@ def game_info(game_id: str) -> Optional[dict]:
         return None
     return {"id": t["id"], "label": label(t), "number": t["pending"]["number"],
             "user_color": t["pending"]["user_color"], "style": t["style"],
-            "fixed_line": t.get("fixed_line"), "score": f"{t['you']}-{t['bot']}"}
+            "fixed_line": t.get("fixed_line"), "score": wdl(t)}
 
 
 def record(game_id: str, score: Optional[float], opening: str = "") -> Optional[dict]:

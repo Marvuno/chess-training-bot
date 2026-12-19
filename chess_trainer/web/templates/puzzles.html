@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/static/favicon.ico">
+  <title>Puzzles - {{ bot_name }}</title>
+  {% include "_style.html" %}
+</head>
+<body>
+  <div class="shell">
+    {% include "_nav.html" %}
+    <header class="masthead">
+      <div>
+        <div class="masthead-title">Puzzles</div>
+        <div class="masthead-sub">Your Own Mistakes, Back on the Board. Find the Move You Missed.</div>
+      </div>
+    </header>
+    <script id="puzzle-state" type="application/json">{{ state|tojson }}</script>
+    <div id="puzzle-root"></div>
+  </div>
+  <script src="{{ url_for('static', filename='ui/dist/bundle.js') }}"></script>
+</body>
+</html>

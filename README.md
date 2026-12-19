@@ -1,11 +1,12 @@
-# Chess Training Bot
+# Castle — Chess Training Bot
 
 A personal trainer for your opening repertoire. You pick the openings you want to practise. Then:
 
-- A **Lichess bot** challenges you and plays those openings at a strength that matches yours.
+- **Castle**, a Lichess bot, challenges you and plays those openings at a strength that matches yours.
 - A **chat coach** explains your mistakes during the game.
 - A **Line Trainer** in your browser drills the moves until you know them.
 - A **report card** shows which openings need work, using your bot games and your real Lichess games.
+- **Puzzles** turn your own mistakes into "find the move" exercises that come back until you know them.
 
 It runs on your own PC (Windows). Lichess is used for the games themselves, and the move analysis runs locally with Stockfish.
 
@@ -65,6 +66,8 @@ To stop the app, close the black window.
 ---
 
 ## 3. Playing the bot (Setup page)
+
+The bot is called **Castle**. To use a different name, set `BOT_DISPLAY_NAME` in `.env` (all your past games show the new name too).
 
 ### Pick your openings
 - **Search box** (the fastest way). Type:
@@ -146,16 +149,27 @@ Stockfish decides every move and evaluation; the AI only explains them. Any expl
 
 The board shows arrows: green for the best move, red for your move, blue for theirs. Moves make a sound as you step forward (turn it off with **Move Sounds**), and an eval bar beside the board shows who is better. Use the ← → keys to step through the game. Each review is saved, so opening it again is instant.
 
+## 5b. Puzzles (your own mistakes)
+
+Click **Puzzles** in the top menu. Every puzzle is a position from one of your games where you made a mistake: find the move you missed.
+
+- **Where they come from:** your Lichess imports (automatically, from now on), and the Game Reviews you open (including games vs Castle). For games you imported before this version, choose how far back (**6 Months**, 1 Year, 2 Years or All) and press **Find Puzzles** once. It runs in the background (about a second per mistake), and you can solve puzzles while it works.
+- **Quality checks:** each mistake is re-checked more deeply by Stockfish and kept only if it really cost you (12%+ winning chances) and you still had a good move. Plain recaptures are skipped. Any move as good as the best one (within 3%) counts as correct.
+- **Time trouble:** mistakes made with under 15 seconds (or 10% of the starting clock) left are tagged **Time Trouble** and hidden unless you tick **Include Time-Trouble Mistakes**.
+- **Two tries** per puzzle. Afterwards you see the best move, its line, what you played in the game, and how the opponent could punish it. **Open the Game** opens that moment on Lichess; **Bad Puzzle — Remove** hides a puzzle for good.
+- **Repetition:** solved on the first try → it comes back after 1, 3, 7, 21, then 60 days. Missed → tomorrow. "Learned" counts puzzles solved first try at least 3 times in a row.
+- Filter by **phase** (opening, middlegame, endgame) and by **source** (Lichess or games vs Castle).
+
 ## 6. Tournament (first to 3 wins)
 
 Click **Tournament** in the top menu. Choose an opponent style and press **Start Tournament**:
 
 | Style | How it plays |
 |---|---|
-| **Standard AI** | The most-played master moves: a mainstream opening each game, by the book |
-| **Drilled AI** | Has studied you: aims for the openings and positions you handle worst (your weak spots and weakest Lichess openings), and tests you with a sound sideline nearly every game |
-| **Fixed AI** | Always the one opening you choose, with both colours; normal play once you leave the book |
-| **Aggressive AI** | Gambits and sharp lines; prefers checks, captures and attacks when they cost almost nothing |
+| **Standard** | The most-played master moves: a mainstream opening each game, by the book |
+| **Drilled** | Has studied you: aims for the openings and positions you handle worst (your weak spots and weakest Lichess openings), and tests you with a sound sideline nearly every game |
+| **Fixed Openings** | Always the one opening you choose, with both colours; normal play once you leave the book |
+| **Aggressive** | Gambits and sharp lines; prefers checks, captures and attacks when they cost almost nothing |
 
 The rules:
 - First to **3 wins**; draws are recorded but don't count.
@@ -164,7 +178,8 @@ The rules:
 - The bot's rating keeps adjusting after every game, as usual.
 - **Pause any time:** play one game today and the next one next week. Press **Play Next Game** whenever you're ready, or press Rematch on Lichess.
 - A game aborted before both sides moved doesn't count for anything.
-- Tournament games are also saved with your normal bot games, marked "Tournament #N, Game X" on the Report Card.
+- Tournament games are also saved with your normal bot games, marked "Tournament #N, Game X (W-D-L)" on the Report Card, where W-D-L is your record right after that game.
+- Records are always shown as **Wins-Draws-Losses** from your side, e.g. **2-1-1**: on the scoreboard, in the Games table (your record after each game), in the Trophy Cabinet and History, and in the Lichess chat.
 
 Win a tournament and a trophy goes into your **Trophy Cabinet**. Lost and abandoned tournaments are listed under History.
 
@@ -222,6 +237,11 @@ Everything personal is kept in the **`data` folder**, plus your `.env` settings 
 | `data/repertoire.json` | Your saved picks, colour and modes |
 | `data/game_reviews.json` | Your saved game reviews |
 | `data/tournaments.json` | Your tournaments and trophies |
+| `data/puzzles.json` | Your puzzles and how you did on them |
+
+**Automatic backup:** the first time you start the app each day, the `data` folder is copied into `backups\data-YYYY-MM-DD.zip` in the program folder. The last 7 days are kept. To restore, close the app and unzip one of them into `data`. (`BACKUP=off` in `.env` turns this off.)
+
+**Version:** the installed version is shown at the top right of the Play page and in the console window at start, so you can check that an update went in.
 
 ### Updating to a new version
 Close the app, then in PowerShell (change the two paths if yours differ):
@@ -231,7 +251,7 @@ $t = "$env:TEMP\ctb"; Remove-Item $t -Recurse -Force -EA 0; Expand-Archive $new 
 robocopy "$t\chess-training-bot\chess_trainer" "$dst\chess_trainer" /MIR
 robocopy "$t\chess-training-bot" $dst /E /XD chess_trainer
 ```
-The first line makes the program folder an exact copy (old files removed); the second copies everything else without deleting anything, so `.env`, `.venv` and `data` are untouched.
+The first line makes the program folder an exact copy (old files removed); the second copies everything else without deleting anything, so `.env`, `.venv`, `data` and `backups` are untouched.
 
 ### Advanced settings
 Add any of these to `.env` only if you want to change the default.
@@ -239,7 +259,8 @@ Add any of these to `.env` only if you want to change the default.
 | Setting | Default | What it does |
 |---|---|---|
 | `STOCKFISH_PATH` | Found automatically | Path to a different Stockfish |
-| `LICHESS_BOT_NAME` | Read from your token | The bot account's name |
+| `LICHESS_BOT_NAME` | Read from your token | The bot account's name on Lichess |
+| `BOT_DISPLAY_NAME` | `Castle` | The bot's name in the app, chat messages and game records |
 | `COACH` | on | `off` = never post coach messages (the Setup page's In-Game Coach box does this per game) |
 | `COACH_EMOJI` | on | `off` if symbols show as boxes in the Lichess chat |
 | `DRILL_MOVES` | 12 | Drill Mode ends the game at this move |
@@ -259,6 +280,8 @@ Add any of these to `.env` only if you want to change the default.
 | `AUTO_DEEPEN` | on | Extend the openings you train automatically |
 | `IMPORT_MAX` | 0 | How many games to import (0 = all) |
 | `IMPORT_WORKERS` / `IMPORT_ANALYSIS_TIME` | 3 / 0.05 | Speed vs accuracy of analysing imported games |
+| `PUZZLES` / `PUZZLE_VERIFY_TIME` | on / 0.8 | `off` = imports don't make puzzles; seconds of Stockfish per puzzle check |
+| `BACKUP` | on | `off` = no daily backup of the `data` folder |
 | `LICHESS_DB_SPEEDS` | blitz,rapid | Club moves: which game speeds |
 | `REVIEW_SWEEP_TIME` / `REVIEW_DEEP_TIME` | 0.08 / 0.8 | Game Review: Stockfish seconds per position / per key moment |
 | `GEMINI_MODEL` / `GEMINI_LITE_MODEL` | gemini-flash-latest / gemini-flash-lite-latest | AI coach models |

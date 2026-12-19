@@ -216,3 +216,5 @@ game_reviews.json
 *.json.tmp
 
 # To keep your opening book private too, remove the "!data/opening_book.json" line above.
+
+backups/

@@ -4,6 +4,7 @@
 // bot strength slider and opponent fields. Rendered into #react-root inside the
 // Flask form, so every input name matches what chess_trainer/web/ui.py reads.
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+const BOT = (typeof window !== "undefined" && window.BOT_NAME) || "Castle";
 
 const START = [
   "r","n","b","q","k","b","n","r",
@@ -388,7 +389,7 @@ export default function SetupBody({ initial }) {
             </div>
           ) : (
             <p className="empty-note">
-              Nothing Picked Yet. The Bot Will Pick a Popular Opening at Random Each Game and
+              Nothing Picked Yet. {BOT} Will Pick a Popular Opening at Random Each Game and
               Announce It in Chat &mdash; Tick Lines Above to Choose Your Own (One Is Picked Per Game).
             </p>
           )}
@@ -424,19 +425,19 @@ export default function SetupBody({ initial }) {
           <label className="checkline">
             <input type="checkbox" name="drill" value="1" checked={drill}
                    onChange={(e) => setDrill(e.target.checked)} />
-            Drill Mode &mdash; Opening Only: the Bot Ends the Game at Move 12 With a Summary
-            (Doesn&rsquo;t Change the Bot Rating)
+            Drill Mode &mdash; Opening Only: {BOT} Ends the Game at Move 12 With a Summary
+            (Doesn&rsquo;t Change {BOT}&rsquo;s Rating)
           </label>
           <label className="checkline">
             <input type="checkbox" name="main_line_only" value="1" checked={mainLineOnly}
                    onChange={(e) => setMainLineOnly(e.target.checked)} />
-            Main Line Only &mdash; the Bot Always Plays the Most-Played Master Move, So You Get the Same
+            Main Line Only &mdash; {BOT} Always Plays the Most-Played Master Move, So You Get the Same
             Line Every Game (Best for First Learning; Turns Off Sidelines and Weak-Spot Steering)
           </label>
           <label className="checkline">
             <input type="checkbox" name="sideline" value="1" checked={sideline}
                    onChange={(e) => setSideline(e.target.checked)} />
-            Sideline Mode &mdash; Now and Then the Bot Plays an Offbeat Move Inside Your Opening: Club-Level Moves
+            Sideline Mode &mdash; Now and Then {BOT} Plays an Offbeat Move Inside Your Opening: Club-Level Moves
             From 1800&ndash;2500 Lichess Games or Rare Master Moves (At Most Once a Game)
           </label>
           <p className="empty-note" style={{ marginTop: 8 }}>

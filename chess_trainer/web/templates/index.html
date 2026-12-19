@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="/static/favicon.ico">
-  <title>Chess Training Bot Setup</title>
+  <title>{{ bot_name }} - Play</title>
   {% include "_style.html" %}
 </head>
 <body>
@@ -12,7 +12,7 @@
     {% include "_nav.html" %}
     <header class="masthead">
       <div>
-        <div class="masthead-title">Chess Training Bot</div>
+        <div class="masthead-title">Play {{ bot_name }}</div>
         <div class="masthead-sub">Pick the Lines You Want to Practise, and Send a Challenge on Lichess.</div>
       </div>
       <div class="masthead-meta">
@@ -24,6 +24,7 @@
               title="{{ 'Stockfish Engine Detected.' if engine_available else 'Stockfish Not Found — Install It or Set STOCKFISH_PATH.' }}">
           <span class="stat-dot"></span>{{ engine_label }}
         </span>
+        <span class="stat stat-version" title="Installed Version">Version {{ app_version }}</span>
       </div>
     </header>
 

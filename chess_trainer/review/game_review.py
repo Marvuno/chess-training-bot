@@ -36,7 +36,7 @@ import requests
 from chess_trainer.review import analysis_stats as stats
 from chess_trainer.bot import coach as coach_mod
 
-from chess_trainer.config import data_path, stockfish_path
+from chess_trainer.config import data_path, stockfish_path, BOT_NAME
 REVIEW_FILE = data_path("game_reviews.json", "REVIEW_FILE")
 SWEEP_TIME = float(os.getenv("REVIEW_SWEEP_TIME", "0.08"))
 DEEP_TIME = float(os.getenv("REVIEW_DEEP_TIME", "0.8"))
@@ -67,6 +67,8 @@ def get_saved(game_id: str) -> Optional[dict]:
     r = _load().get(game_id)
     if not (r and r.get("version") == REVIEW_VERSION):
         return None
+    if r.get("source") == "bot":  # older reviews stored the old bot name
+        r = dict(r, opponent=BOT_NAME)
     return _drop_obvious_only_moves(r)
 
 
@@ -102,7 +104,7 @@ def list_games(q: str = "", source: str = "", limit: int = 300) -> List[dict]:
     out = []
     for g in training_log.load().get("games", []):
         out.append({"id": g.get("id"), "date": g.get("date", ""), "source": "bot",
-                    "opponent": "Training Bot", "color": g.get("your_color"),
+                    "opponent": BOT_NAME, "color": g.get("your_color"),
                     "opening": g.get("opening") or "", "score": g.get("your_score"),
                     "my_rating": None, "opp_rating": g.get("bot_played_at")})
     for g in lichess_import.load_store().get("games", {}).values():
@@ -133,7 +135,7 @@ def _local_record(game_id: str) -> Optional[dict]:
     for g in training_log.load().get("games", []):
         if g.get("id") == game_id:
             return {"color": g.get("your_color"), "moves": [], "opening": g.get("opening"),
-                    "opponent": "Training Bot", "date": g.get("date"), "source": "bot",
+                    "opponent": BOT_NAME, "date": g.get("date"), "source": "bot",
                     "my_rating": None, "opp_rating": g.get("bot_played_at"), "score": g.get("your_score")}
     return None
 
@@ -384,7 +386,21 @@ def review_game(game_id: str) -> dict:
         data = _load()
         data[game_id] = review
         _save(data)
+    _puzzles_later(review)
     return review
+
+
+def _puzzles_later(review: dict) -> None:
+    """Your blunders / mistakes / missed wins from this review become puzzles (in the background)."""
+    def job():
+        try:
+            from chess_trainer.training import puzzles
+            n = puzzles.add_from_review(review, stockfish_path())
+            if n:
+                print(f"[puzzles] {n} new puzzles from the review of {review['id']}")
+        except Exception as e:
+            print(f"[puzzles] couldn't add puzzles from review {review.get('id')}: {e}")
+    threading.Thread(target=job, name="review-puzzles", daemon=True).start()
 
 
 def _is_quiet_only_move(board: chess.Board, best: Optional[str], moves: List[chess.Move], i: int) -> bool:

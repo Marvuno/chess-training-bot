@@ -1,4 +1,4 @@
-# CLAUDE.md — Chess Training Bot
+# CLAUDE.md — Castle (Chess Training Bot)
 
 Guide for AI assistants and developers working on this project. It describes the software as it is now: what it does, where things live, and the rules to keep when changing it.
 
@@ -13,6 +13,8 @@ A personal opening-repertoire trainer. It runs locally on Windows: a Flask web a
 - Results feed a report card, weak-spot tracking, and an in-browser Line Trainer.
 
 The tool is single-user. The bot only accepts challenges from `LICHESS_USERNAME`.
+
+**Name:** the bot is called **Castle** everywhere the user sees it (pages, chat messages, game records). The name is `config.BOT_NAME` (env `BOT_DISPLAY_NAME`, default "Castle"); never hard-code "Bot"/"Training Bot" in user-facing text. Templates get `bot_name` from the context processor; React reads `window.BOT_NAME` (set in `_nav.html`) as `BOT`. The name is not stored in data files: bot games show it at render time, and `game_review.get_saved` overwrites `opponent` on old bot reviews. `LICHESS_BOT_NAME` is separate: it is the Lichess account name.
 
 ## Running it
 
@@ -62,8 +64,9 @@ chess_trainer/
     strength.py             Self-calibrating bot rating (data/bot_strength.json) → Stockfish settings
     coach.py                In-game chat coach: move judgement, opening checks, --best / --help
     tournament.py           Tournaments: first-to-3 matches, pending game, results, trophies (data/tournaments.json)
-    tournament_styles.py    The four tournament AI styles: profile set-up + aggressive move choice
+    tournament_styles.py    The four tournament styles: profile set-up + aggressive move choice
   training/                 Learning your repertoire
+    puzzles.py              Puzzles from your own mistakes: build + deep-check, backfill job, Leitner practice (data/puzzles.json)
     line_drill.py           Line Trainer backend: expected/accepted moves, opponent replies, arrows, prep priorities
     training_log.py         data/training_log.json: bot game records, weak spots, report builder
     repertoire_store.py     data/repertoire.json: saved picks, recently drilled lines, Setup choices
@@ -103,6 +106,10 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 | `GET /report` | **Opening report card.** Covers your Lichess games vs humans (White/Black filter via `mg_side`) and your games vs the bot, plus weak spots and recent bot games. |
 | `GET /report/games` | Imported Lichess games table (filters, 100 per page) |
 | `POST /report/delete-bot-game` | Delete a bot game record (imported games cannot be deleted) |
+| `GET /puzzles` | Puzzles page (`PuzzleBody.jsx`): stats, filters, backfill job, board |
+| `GET /api/puzzles/next` | Next puzzle without its answer (`?phase=&source=lichess\|castle&tt=0\|1&skip=id`) + summary |
+| `POST /api/puzzles/answer` | `{id, move, first}` or `{id, give_up}` → correct / not; when done, the answer, line, game move and `fen_after` |
+| `POST /api/puzzles/retire` / `/api/puzzles/backfill` / `GET /api/puzzles/status` | Hide a bad puzzle / start the backfill (`{months}`) / job progress |
 | `GET /review` | Game Review list: bot games and imported Lichess games, with search and source filter |
 | `GET /review/<id>` | Game Review page for one game (React `ReviewBody.jsx`) |
 | `GET/POST /api/review/<id>` | GET: status or saved review. POST (`{force}`): start the analysis in a background thread |
@@ -183,9 +190,10 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 - **Serious rules:** `apply_style()` sets `profile.coach=False`, `drill=False` and `serious=True`. Coach chat is off, and `--best`/`--help` reply only "Commands Are Off in Tournament Games". Draw and resign logic is unchanged.
 - **Linking games:** "Play Next Game" calls `create_tournament_challenge()`, which challenges with `want_id=True` and stores the challenge id as `pending`; a Lichess game id equals the challenge id. `play_game` calls `tournament.game_info(game_id)` to detect a tournament game, applies the style, posts the standing, and at the end calls `tournament.record()`. A Lichess Rematch of the last tournament game (`rematchOf`) is declined and replaced by the next tournament challenge.
 - **Aborts:** games ending before both sides moved (`len(move_stack) < 2`, or an abort status) get score `None`. They never reach `training_log`, the rating or the tournament.
-- **Records:** tournament games are saved like any bot game in `training_log.json`, with a `tournament` field (`{id, label, number, style}`), shown as a pill on the report.
+- **Records:** tournament games are saved like any bot game in `training_log.json`, with a `tournament` field (`{id, label, number, style}`), shown as a pill on the report with the standing after that game (Jinja global `tournament_record(game_id)`).
+- **W-D-L:** every record is shown as Wins-Draws-Losses from the user's side (`tournament.wdl(t)`, e.g. "2-1-1"): scoreboard, Games table (`running_records(t)` = standing after each game), Trophy Cabinet, History and the chat messages.
 - **Persistence:** one active tournament at a time, saved in `data/tournaments.json` (`active`, `finished`, `next_id`). It survives restarts; a resumed game is still matched through `pending`.
-- **Styles:**
+- **Styles:** display names are Standard, Drilled, Fixed Openings and Aggressive (`STYLES` in `tournament.py`). Saved tournaments store a `style_name`, but `_load()` refreshes it from `STYLES` by the `style` key, so renaming a style also renames it on old records.
   - `standard`: `main_line_only` plus a popularity-weighted random opening.
   - `fixed`: the chosen line both colours, with `main_line_only`.
   - `drilled`: candidate lines from unmastered weak spots (`due_spots`) and the user's worst-scoring Lichess openings (`build_report`, ≥5 games, negative score diff). It also sets `weak_steer=1.0` and `sideline_chance=0.35` (one sound sideline nearly every game).
@@ -289,6 +297,20 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 - Downloads the user's games via `/api/games/user/{user}` (perf types `IMPORT_PERF`; `IMPORT_MAX=0` means all).
 - Lichess evals and accuracy are used where available. Otherwise games are analysed locally with `IMPORT_WORKERS` parallel Stockfish engines at `IMPORT_ANALYSIS_TIME` per position.
 - Results are stored in `my_games.json`, including the first 30 moves for Prep Priorities.
+- Clocks are downloaded too (`clocks=true`), for the puzzles' time-trouble tag. Each new game's mistakes go to `puzzles.add_from_game` inside the same worker (`PUZZLES=on`), reusing its engine.
+
+### Puzzles (`training/puzzles.py`, `PuzzleBody.jsx`)
+- **Sources:** (1) Lichess imports, from the evals the importer already has; (2) the backfill (`start_backfill(months)`), which re-downloads already-imported games from the last N months (Lichess analysis, or `_local_evals` if none) via `lichess_import.puzzles_for_raw`, in `IMPORT_WORKERS` threads, resumable through `scanned`; (3) Game Review moments (blunder / mistake / missed win) via `add_from_review`, run in a background thread after a review is saved. Castle games get puzzles only through Game Review.
+- **Candidates:** the user's moves judged mistake/blunder by the import evals (`stats.judgment`).
+- **Deep check (`verify`)**, `PUZZLE_VERIFY_TIME` (0.8s) with multipv 3, then 1/3 of that on the position after the game move. Kept only if: the game move lost ≥12 win% (`LOSS_MIN`), the best move still gives ≥20% (`STILL_ALIVE`), the game move isn't among the good moves, the best move isn't a plain recapture, and there are 3+ legal moves.
+- **No "only one best move" rule on purpose:** real positions usually have several good moves; a strict uniqueness gap kept 0 of 9 real mistakes in testing. Instead every move within 3 win% of the best counts as correct: the multipv moves that qualify are stored as `good`, and any other move gets a 0.4s engine check (`check`). `only_move` marks puzzles where the best beats the second by 10%+.
+- **Time trouble:** `time_trouble` is set when the mover had under max(15s, 10% of the initial clock) after the move (Lichess `clocks`, centiseconds). Hidden by default on the page.
+- **Practice:** due puzzles first, then new ones (random among the 20 most recent). Two tries; the result is recorded when the puzzle ends. Solved on the first try → next Leitner box (1, 3, 7, 21, 60 days); otherwise box 0, due in a day. `retire` hides a bad puzzle. The page never receives the answer before the puzzle ends (`public()`).
+- **Storage:** `data/puzzles.json` = `{puzzles: {"<game>-<ply>": {...}}, scanned: [game ids]}`.
+
+### Version and backups (`config.py`)
+- `VERSION` file in the project root (read as `config.VERSION`): shown on the Play page and printed at start. **Bump it in every delivered update** (patch for fixes, minor for features).
+- `config.backup_data()` runs at server start: zips `data/` (except the shipped `opening_book.json`) to `backups/data-YYYY-MM-DD.zip`, once per day (the day's first launch, never overwritten), keeping the last 7 days. `BACKUP=off` disables it. `backups/` is git-ignored and never shipped.
 
 ## User data files (never overwrite, delete or ship)
 
@@ -305,13 +327,16 @@ All personal data lives in **`data/`** (`config.DATA_DIR`, overridable with `DAT
 | `repertoire.json` | Saved picks, recently drilled lines, colour and modes |
 | `game_reviews.json` | Saved Game Reviews |
 | `tournaments.json` | Active tournament, finished tournaments (trophies = won ones) |
+| `puzzles.json` | Puzzles from your mistakes and their practice history |
+
+Daily zips of these files are kept in `backups/` (project root), also personal.
 
 `.env` (token, keys, settings) is also personal and lives in the project root.
 
 When distributing an update, ship everything **except**:
 - `.venv`, `node_modules`, `.git`, `__pycache__`
 - `.env`, `.env.bak`
-- `data/`
+- `data/`, `backups/`
 
 The user copies the new files over the project folder, so anything shipped overwrites theirs. Copying never deletes, so removed or moved code files linger until the user mirrors `chess_trainer/` (see README, "Updating").
 
@@ -331,6 +356,7 @@ The user copies the new files over the project folder, so anything shipped overw
 | **Advanced** | | |
 | `STOCKFISH_PATH` | auto (`config.stockfish_path()`) | all engines |
 | `LICHESS_BOT_NAME` | read from the token | bot/trainer |
+| `BOT_DISPLAY_NAME` | Castle | config (`BOT_NAME`) |
 | `COACH` | on (off = no coach chat in any game; per-game switch is the Setup page's In-Game Coach box) | bot/coach |
 | `COACH_EMOJI` | on (off if symbols show as boxes) | bot/coach |
 | `COACH_TIME` / `COACH_BEST_TIME` | 0.3 / 1.0 s | bot/coach |
@@ -346,6 +372,8 @@ The user copies the new files over the project folder, so anything shipped overw
 | `DRILL_WEAK_SPOT_STEER` / `DRILL_SIDELINE_CHANCE` | 0.30 / 0.25 | Line Trainer |
 | `AUTO_DEEPEN` / `AUTO_DEEPEN_MAX_REQUESTS` | on / 300 | openings/book_deepening |
 | `IMPORT_MAX` / `IMPORT_WORKERS` / `IMPORT_ANALYSIS_TIME` / `IMPORT_WEAK_SPOTS` | 0 / 3 / 0.05 / on | review/lichess_import |
+| `PUZZLES` / `PUZZLE_VERIFY_TIME` | on / 0.8 | training/puzzles (on: imports make puzzles) |
+| `BACKUP` | on | config (daily zip of `data/`) |
 | `LICHESS_DB_SPEEDS` | blitz,rapid | openings/club_db |
 | `REVIEW_SWEEP_TIME` / `REVIEW_DEEP_TIME` | 0.08 / 0.8 s | review/game_review |
 | `GEMINI_MODEL` / `GEMINI_LITE_MODEL` / `COACH_LLM` | gemini-flash-latest / gemini-flash-lite-latest / on | review/llm_coach |
@@ -355,15 +383,15 @@ The user copies the new files over the project folder, so anything shipped overw
 When adding a setting: give it a default in code, add it to this table and README's Advanced Settings, and to `ADVANCED` in `scripts/tidy_env.py`. Only add it to `.env_example` if most users will want to change it.
 
 ## Visual design (`web/templates/_style.html`)
-- **Concept:** a chess club room at night. Baize-green ink background, walnut and maple board, brass fittings. Kept muted and low-contrast on purpose so it is easy on the eyes: no glows, flat buttons, soft text colour.
+- **Concept:** a chess club room at night, in onyx: near-black neutral greys (no green tint), walnut and maple board, brass fittings. Kept muted and low-contrast on purpose so it is easy on the eyes: no glows, flat buttons, soft text colour.
 - **Tokens:**
-  - colours: `--ink` #111a18, `--felt` #17221f / `--felt-2` #1b2824, `--maple` #d8d1c2 (text), `--brass` #b89b62 / `--brass-light` #d3bf94 (accent), `--sage` #8db39a (good), `--ember` #cf8173 (bad);
+  - colours: `--ink` #0e0e10, `--felt` #161618 / `--felt-2` #1c1c1f, `--maple` #d6d3cc (text), `--brass` #b89b62 / `--brass-light` #d3bf94 (accent), `--sage` #93b59d (good), `--ember` #cf8173 (bad);
   - board squares: `--square-light` #d6c7a3, `--square-dark` #8a6b50.
   - type size: body 16px; no text smaller than 13px.
   - The old `--color-*` names map onto these, so components keep working.
 - **Type:** Cormorant Garamond for headings, big numbers and the scoreboard; Manrope for body and buttons. Both are loaded from Google Fonts in `_style.html`. No uppercase labels.
 - **The one memorable element:** the masthead's faint checkerboard with a slow brass glint (`::after`, disabled under `prefers-reduced-motion`). The Tournament scoreboard and the Trophy Cabinet's brass trophies on a walnut shelf are the other showpieces.
-- **Navigation:** pages share `_nav.html` (top navigation, active page in brass). Per-page back buttons in `.masthead-meta` are hidden by CSS.
+- **Navigation:** pages share `_nav.html` (top navigation with a knight and the name as the brand, active page in brass). Per-page back buttons in `.masthead-meta` are hidden by CSS.
 
 ## Conventions to keep
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="/static/favicon.ico">
-  <title>Tournament - Chess Training Bot</title>
+  <title>Tournament - {{ bot_name }}</title>
   {% include "_style.html" %}
 </head>
 <body>
@@ -28,7 +28,7 @@
     <header class="masthead">
       <div>
         <div class="masthead-title">Tournament</div>
-        <div class="masthead-sub">First to {{ wins_needed }} Wins Against the Bot, {{ clock }}, Colours Alternate</div>
+        <div class="masthead-sub">First to {{ wins_needed }} Wins Against {{ bot_name }}, {{ clock }}, Colours Alternate</div>
       </div>
       <div class="masthead-meta">
         <a class="btn btn-ghost" href="/review">Game Review</a>
@@ -50,9 +50,10 @@
           <div class="sb-mid">
             <div class="sb-dash">&ndash;</div>
             <div class="sb-draws">{{ t.draws }} Draw{{ '' if t.draws == 1 else 's' }}</div>
+            <div class="sb-wdl" title="Your Wins-Draws-Losses">{{ t.you }}-{{ t.draws }}-{{ t.bot }} <span>W-D-L</span></div>
           </div>
           <div class="sb-side">
-            <div class="sb-name">Bot</div>
+            <div class="sb-name">{{ bot_name }}</div>
             <div class="sb-num">{{ t.bot }}</div>
             <div class="sb-pips">{% for i in range(t.wins_needed) %}<i class="{{ 'on' if i < t.bot }}"></i>{% endfor %}</div>
           </div>
@@ -73,7 +74,7 @@
         </div>
         {% if t.fixed_line %}<div class="sb-note">Opening: {{ t.fixed_line.name or 'Custom Line' }}</div>{% endif %}
         <p class="sb-rules">Tournament Rules: No In-Game Coach and No Chat Commands. Draws Are Recorded but Don't Count as Wins.
-          The Bot's Rating Keeps Adjusting After Every Game. Pause Any Time &mdash; Progress Is Saved.</p>
+          {{ bot_name }}'s Rating Keeps Adjusting After Every Game. Pause Any Time &mdash; Progress Is Saved.</p>
       </section>
 
       <section class="panel">
@@ -82,7 +83,8 @@
           <p class="empty-note">No Games Yet. Press Play Next Game to Start Game 1.</p>
         {% else %}
           <table class="rc">
-            <thead><tr><th>Game</th><th>You</th><th>Result</th><th>Opening</th><th>Date</th><th></th></tr></thead>
+            {% set running = running_records(t) %}
+            <thead><tr><th>Game</th><th>You</th><th>Result</th><th>Record (W-D-L)</th><th>Opening</th><th>Date</th><th></th></tr></thead>
             <tbody>
             {% for g in t.games|reverse %}
               <tr>
@@ -90,6 +92,7 @@
                 <td>{{ g.user_color|title }}</td>
                 <td class="res res-{{ 'w' if g.score == 1 else ('l' if g.score == 0 else 'd') }}">
                   {{ 'Win' if g.score == 1 else ('Loss' if g.score == 0 else 'Draw') }}</td>
+                <td class="wdl">{{ running[g.number] }}</td>
                 <td>{{ g.opening }}</td>
                 <td class="muted">{{ g.date }}</td>
                 <td><a href="/review/{{ g.game_id }}">Review</a></td>
@@ -114,7 +117,7 @@
           {% endfor %}
         </div>
         <div id="fixed-box" class="fixed-box" hidden>
-          <div class="sub-label">Opening for the Fixed AI (Played Every Game, Both Colours)</div>
+          <div class="sub-label">Opening for Fixed Openings (Played Every Game, Both Colours)</div>
           <input class="input" id="fixed-q" placeholder="Search by Name or Moves: Scotch Gambit, Caro Kann Advance, e4 c5 Nf3">
           <div id="fixed-results" class="tree" style="max-height:220px"></div>
           <div id="fixed-chosen" class="sb-note"></div>
@@ -137,7 +140,7 @@
               <div class="plaque">
                 <b>Tournament #{{ tr.id }}</b>
                 <span>{{ tr.style_name }}</span>
-                <span class="plaque-score">{{ tr.you }}&ndash;{{ tr.bot }}{% if tr.draws %}, {{ tr.draws }} Draw{{ '' if tr.draws == 1 else 's' }}{% endif %}</span>
+                <span class="plaque-score">{{ tr.you }}-{{ tr.draws }}-{{ tr.bot }} (W-D-L)</span>
                 <span class="muted">{{ (tr.ended or '')[:10] }}</span>
               </div>
             </div>
@@ -151,12 +154,12 @@
       <section class="panel">
         <div class="panel-head"><h2 class="panel-title">History</h2></div>
         <table class="rc">
-          <thead><tr><th>Tournament</th><th>Style</th><th>Result</th><th>Score</th><th>Ended</th></tr></thead>
+          <thead><tr><th>Tournament</th><th>Style</th><th>Result</th><th>Record (W-D-L)</th><th>Ended</th></tr></thead>
           <tbody>
           {% for h in others %}
             <tr><td>#{{ h.id }}</td><td>{{ h.style_name }}</td>
-              <td>{{ 'Bot Won' if h.winner == 'bot' else 'Abandoned' }}</td>
-              <td>{{ h.you }}&ndash;{{ h.bot }}{% if h.draws %} ({{ h.draws }} D){% endif %}</td>
+              <td>{{ (bot_name ~ ' Won') if h.winner == 'bot' else 'Abandoned' }}</td>
+              <td class="wdl">{{ h.you }}-{{ h.draws }}-{{ h.bot }}</td>
               <td class="muted">{{ h.ended }}</td></tr>
           {% endfor %}
           </tbody>

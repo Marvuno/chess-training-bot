@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="/static/favicon.ico">
-  <title>Opening Report Card - Chess Training Bot</title>
+  <title>Opening Report Card - {{ bot_name }}</title>
   {% if mg.state.running %}<meta http-equiv="refresh" content="5">{% endif %}
   {% include "_style.html" %}
   <style>
@@ -119,11 +119,11 @@
       {% endif %}
     </section>
 
-    <h2 class="panel-title" style="margin:6px 0 4px">Games vs the Training Bot</h2>
-    {% if r.perf %}<p style="font-size:14px;margin:0 0 12px">Performance Rating vs the Bot: <b>{{ r.perf }}</b>
-      <span class="muted">(On the Bot&rsquo;s Own Rating Scale, Not Lichess Elo)</span></p>{% endif %}
+    <h2 class="panel-title" style="margin:6px 0 4px">Games vs {{ bot_name }}</h2>
+    {% if r.perf %}<p style="font-size:14px;margin:0 0 12px">Performance Rating vs {{ bot_name }}: <b>{{ r.perf }}</b>
+      <span class="muted">(On {{ bot_name }}&rsquo;s Own Rating Scale, Not Lichess Elo)</span></p>{% endif %}
     {% if r.total_games == 0 %}
-      <section class="panel"><p class="muted">No Games Recorded Yet. Play a Game Against the Bot and Come Back Here.</p></section>
+      <section class="panel"><p class="muted">No Games Recorded Yet. Play a Game Against {{ bot_name }} and Come Back Here.</p></section>
     {% else %}
     <div class="kpis">
       <section class="panel"><div class="kpi-label">Games logged</div><div class="kpi-value">{{ r.total_games }}</div></section>
@@ -137,7 +137,7 @@
         <h2 class="panel-title" style="margin-bottom:12px">By Opening</h2>
         <div class="tbl-wrap"><table class="rc">
           <thead><tr>
-            <th>Opening</th><th class="num">Games</th><th class="num">W / D / L</th><th class="num">Avg bot rating</th>
+            <th>Opening</th><th class="num">Games</th><th class="num">W / D / L</th><th class="num">Avg {{ bot_name }} Rating</th>
             <th class="cmp">Performance</th><th class="num">Score</th>
             <th class="cmp">Book Exit: Move &middot; By You &middot; Eval</th>
             <th class="cmp">Mistakes + Blunders / Game</th>
@@ -160,7 +160,7 @@
           </tbody>
         </table></div>
         <p class="muted" style="font-size:12px;margin-top:10px">
-          <b>Score</b> = Wins Plus Half the Draws, as a % of Games. The Bot Plays at Your Level, So 50% Is Par.
+          <b>Score</b> = Wins Plus Half the Draws, as a % of Games. {{ bot_name }} Plays at Your Level, So 50% Is Par.
           <b>Book Exit</b>, <b>Mistakes + Blunders</b> and <b>Accuracy %</b> Mean the Same as in the Section Above.</p>
       </section>
 
@@ -195,7 +195,7 @@
       <section class="panel">
         <h2 class="panel-title" style="margin-bottom:12px">Recent Games</h2>
         <div class="tbl-wrap"><table class="rc">
-          <thead><tr><th>Date</th><th>Opening</th><th>You</th><th>Result</th><th class="num">Bot rating</th>
+          <thead><tr><th>Date</th><th>Opening</th><th>You</th><th>Result</th><th class="num">{{ bot_name }} Rating</th>
             <th class="cmp">Book Exit</th>
             <th class="cmp">Mistakes + Blunders</th><th class="cmp">Accuracy %</th><th>Notes</th><th></th></tr></thead>
           <tbody>
@@ -214,7 +214,7 @@
               <td class="cmp">{{ err4(g.errors) }}</td>
               <td class="cmp">{{ acc4(g.accuracy) }}</td>
               <td class="muted">
-                {% if g.tournament %}<a class="pill pill-brass" href="/tournament">{{ g.tournament.label }}, Game {{ g.tournament.number }}</a>{% endif %}
+                {% if g.tournament %}<a class="pill pill-brass" href="/tournament">{{ g.tournament.label }}, Game {{ g.tournament.number }}{% set rec = tournament_record(g.id) %}{% if rec %} ({{ rec }}){% endif %}</a>{% endif %}
                 {% if g.drill %}<span class="pill">Drill</span>{% endif %}
                 {% if g.sideline %}<span class="pill">Sideline {{ g.sideline }}</span>{% endif %}
               </td>

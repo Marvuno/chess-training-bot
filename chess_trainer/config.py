@@ -79,5 +79,53 @@ def stockfish_path() -> Optional[str]:
     return shutil.which("stockfish")
 
 
+def _read_version() -> str:
+    try:
+        with open(os.path.join(PROJECT_ROOT, "VERSION"), encoding="utf-8") as f:
+            return f.read().strip() or "dev"
+    except OSError:
+        return "dev"
+
+
+VERSION = _read_version()   # the VERSION file; each delivered update bumps it
+
+BACKUP_DIR = os.path.join(PROJECT_ROOT, "backups")
+BACKUP_KEEP = 7             # days of backups kept
+BACKUP_SKIP = {"opening_book.json"}   # shipped with the app, no need to back up
+
+
+def backup_data() -> Optional[str]:
+    """Zip data/ to backups/data-YYYY-MM-DD.zip once per day (the first launch of the
+    day, so a later bad save can't overwrite it). Keeps the last BACKUP_KEEP days."""
+    import zipfile
+    from datetime import date
+    if not env_on("BACKUP"):
+        return None
+    if not os.path.isdir(DATA_DIR):
+        return None
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    target = os.path.join(BACKUP_DIR, f"data-{date.today().isoformat()}.zip")
+    if not os.path.exists(target):
+        tmp = target + ".tmp"
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for name in sorted(os.listdir(DATA_DIR)):
+                full = os.path.join(DATA_DIR, name)
+                if os.path.isfile(full) and name not in BACKUP_SKIP and not name.endswith(".tmp"):
+                    z.write(full, arcname=name)
+        os.replace(tmp, target)
+    old = sorted(f for f in os.listdir(BACKUP_DIR) if f.startswith("data-") and f.endswith(".zip"))
+    for f in old[:-BACKUP_KEEP]:
+        try:
+            os.remove(os.path.join(BACKUP_DIR, f))
+        except OSError:
+            pass
+    return target
+
+
+# The bot's display name in the app, chat messages and game records.
+# (Its Lichess account name is separate - see LICHESS_BOT_NAME.)
+BOT_NAME = (os.getenv("BOT_DISPLAY_NAME") or "Castle").strip() or "Castle"
+
+
 def env_on(name: str, default: str = "on") -> bool:
     return (os.getenv(name) or default).strip().lower() not in ("off", "0", "false", "no")

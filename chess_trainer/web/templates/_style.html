@@ -5,35 +5,35 @@
     :root {
       color-scheme: dark;
       /* Night club-room: baize-green ink, walnut & maple board, brass fittings */
-      --ink: #111a18;
-      --felt: #17221f;
-      --felt-2: #1b2824;
-      --maple: #d8d1c2;
+      --ink: #0e0e10;
+      --felt: #161618;
+      --felt-2: #1c1c1f;
+      --maple: #d6d3cc;
       --brass: #b89b62;
       --brass-light: #d3bf94;
       --brass-deep: #7a6440;
-      --sage: #8db39a;
+      --sage: #93b59d;
       --ember: #cf8173;
 
       --color-bg: var(--ink);
       --color-surface: var(--felt);
       --color-text: var(--maple);
       --color-accent: var(--brass);
-      --color-divider: rgba(216, 209, 194, 0.09);
+      --color-divider: rgba(214, 211, 204, 0.09);
 
-      --color-neutral-200: #e0d9ca;
-      --color-neutral-300: #cbc3b2;
-      --color-neutral-400: #aea694;
-      --color-neutral-500: #918a7b;
-      --color-neutral-600: #736c5e;
-      --color-neutral-700: #514c42;
-      --color-neutral-800: #2f3530;
+      --color-neutral-200: #e0ddd6;
+      --color-neutral-300: #c9c5bd;
+      --color-neutral-400: #a9a59d;
+      --color-neutral-500: #8d8981;
+      --color-neutral-600: #6f6b64;
+      --color-neutral-700: #4c4945;
+      --color-neutral-800: #2e2e31;
 
       --color-accent-200: var(--brass-light);
       --color-accent-300: #c9b17f;
       --color-accent-600: #b38a3c;
       --color-accent-700: #6e5523;
-      --color-accent-900: #2a2a1c;
+      --color-accent-900: #2a261d;
 
       --font-heading: "Cormorant Garamond", "Iowan Old Style", Georgia, serif;
       --font-heading-weight: 600;
@@ -62,7 +62,7 @@
       margin: 0;
       background:
         radial-gradient(1200px 600px at 15% -10%, rgba(184, 155, 98, 0.05), transparent 60%),
-        radial-gradient(900px 700px at 110% 10%, rgba(70, 110, 92, 0.08), transparent 60%),
+        radial-gradient(900px 700px at 110% 10%, rgba(120, 120, 130, 0.05), transparent 60%),
         var(--color-bg);
       background-attachment: fixed;
       color: var(--color-text);
@@ -89,7 +89,7 @@
       display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-6);
       padding: 34px 30px 26px; margin-bottom: var(--space-8);
       border-radius: var(--radius-lg);
-      background: linear-gradient(160deg, #15261f 0%, #0f1b17 70%);
+      background: linear-gradient(160deg, #1a1a1d 0%, #111113 70%);
       box-shadow: var(--shadow-panel), 0 0 0 1px rgba(212, 169, 81, 0.16);
       isolation: isolate;
     }
@@ -123,6 +123,17 @@
     .topnav-brand { display: flex; align-items: center; gap: 10px; margin-right: auto; color: var(--color-neutral-300);
                     font-family: var(--font-heading); font-size: 20.5px; font-weight: 600; text-decoration: none; }
     .topnav-brand img { width: 26px; height: 26px; }
+    .sb-wdl { margin-top: 8px; font-size: 15px; color: var(--color-neutral-300); font-variant-numeric: tabular-nums; }
+    .sb-wdl span { font-size: 13px; color: var(--color-neutral-500); }
+    td.wdl { font-variant-numeric: tabular-nums; }
+    .stat-version { color: var(--color-neutral-500); }
+    .pz-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .pz-num { font-family: var(--font-heading); font-size: 30px; line-height: 1.1; color: var(--color-neutral-200); font-variant-numeric: tabular-nums; }
+    .pz-bar { height: 6px; border-radius: 999px; background: rgba(214, 211, 204, 0.08); overflow: hidden; }
+    .pz-bar i { display: block; height: 100%; background: var(--brass); transition: width .4s ease; }
+    .pz-reveal { margin-top: 6px; padding: 10px 14px; border-radius: var(--radius-md); background: rgba(214, 211, 204, 0.04); }
+    .pz-reveal p { margin: 4px 0; }
+    .pz-meta { margin-top: 10px; font-size: 14px; color: var(--color-neutral-500); }
     .topnav a.nav { color: var(--color-neutral-400); text-decoration: none; font-size: 14.5px; font-weight: 500;
                     padding: 7px 12px; border-radius: 999px; }
     .topnav a.nav:hover { color: var(--color-neutral-200); background: rgba(236, 226, 204, 0.06); }
@@ -345,7 +356,7 @@
     .scoreboard {
       position: relative; text-align: center; padding: 30px 24px 26px; margin-bottom: var(--space-8);
       border-radius: var(--radius-lg);
-      background: radial-gradient(600px 220px at 50% 0%, rgba(184,155,98,0.08), transparent 70%), linear-gradient(180deg, #1a2e26, #101c17);
+      background: radial-gradient(600px 220px at 50% 0%, rgba(184,155,98,0.08), transparent 70%), linear-gradient(180deg, #1c1c1f, #111113);
       box-shadow: var(--shadow-panel), 0 0 0 1px rgba(212,169,81,0.22);
     }
     .sb-title { font-family: var(--font-heading); font-size: 22px; color: var(--color-neutral-300); }

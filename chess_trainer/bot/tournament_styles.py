@@ -2,7 +2,7 @@
 
 ``apply_style(profile, info)`` narrows a game's BotProfile copy before the
 opening is chosen; ``aggressive_move`` replaces the engine's move choice for
-the Aggressive AI.
+the Aggressive style.
 """
 from __future__ import annotations
 
@@ -105,27 +105,27 @@ def apply_style(profile, info: dict) -> str:
 
     if style == "standard":
         profile.main_line_only = True          # most-played master moves; a popular opening is picked
-        return "Standard AI"
+        return "Standard"
     if style == "fixed":
         line = info.get("fixed_line") or {}
         _options_to_profile(profile, [{"name": line.get("name"), "path": line.get("path") or []}]
                             if line.get("name") else [{"name": None, "path": line.get("path") or []}])
         profile.main_line_only = True
-        return f"Fixed AI: {line.get('name') or 'your line'}"
+        return f"Fixed Openings: {line.get('name') or 'your line'}"
     if style == "drilled":
         opts = drilled_options(info["user_color"])
         _options_to_profile(profile, opts)
         profile.weak_steer = 1.0               # always head for your weak spots when one is reachable
         profile.sideline = True
         profile.sideline_chance = 0.35         # per book move, once per game -> nearly every game
-        return "Drilled AI" + (f" ({len(opts)} target lines)" if opts else " (no weak spots yet: popular lines)")
+        return "Drilled" + (f" ({len(opts)} target lines)" if opts else " (no weak spots yet: popular lines)")
     if style == "aggressive":
         opts = aggressive_options(bot_color)
         _options_to_profile(profile, opts)
         profile.aggressive = True
         profile.sideline = True
         profile.sideline_chance = 0.15
-        return "Aggressive AI"
+        return "Aggressive"
     return style
 
 

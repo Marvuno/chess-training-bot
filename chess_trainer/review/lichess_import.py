@@ -21,6 +21,7 @@ Stockfish analyses it (IMPORT_WORKERS engines in parallel).
   IMPORT_WORKERS        3   (parallel Stockfish processes)
   IMPORT_ANALYSIS_TIME  0.05 (seconds per position for unanalysed games)
   IMPORT_WEAK_SPOTS     on  (opening mistakes become weak spots for the bot)
+  PUZZLES               on  (your mistakes become puzzles - see training/puzzles.py)
 """
 from __future__ import annotations
 
@@ -91,7 +92,7 @@ def _save_store(data: dict) -> None:
 # ---- download ----------------------------------------------------------------
 def download(username: str, token: Optional[str], since: int, perf: str, max_games: int) -> List[dict]:
     params = {"opening": "true", "evals": "true", "accuracy": "true", "moves": "true",
-              "clocks": "false", "finished": "true", "ongoing": "false"}
+              "clocks": "true", "finished": "true", "ongoing": "false"}
     if perf:
         params["perfType"] = perf
     if max_games > 0:
@@ -173,6 +174,53 @@ def _local_evals(moves: List[chess.Move], stockfish: str, think: float, my_color
     return evals, best
 
 
+def close_engines() -> None:
+    for eng in _ENGINES:
+        try:
+            eng.quit()
+        except Exception:
+            pass
+    _ENGINES.clear()
+
+
+def _meta(raw: dict, my_side: str, opp: dict) -> dict:
+    return {"id": raw.get("id"), "opponent": (opp.get("user") or {}).get("name"),
+            "date": time.strftime("%Y-%m-%d", time.localtime((raw.get("createdAt") or 0) / 1000)),
+            "opening": (raw.get("opening") or {}).get("name") or "", "source": "lichess"}
+
+
+def _puzzles(raw: dict, moves, evals, my_color: bool, my_side: str, opp: dict, stockfish: Optional[str]) -> int:
+    """Hand this game's mistakes to the puzzle store (deep-checked with Stockfish)."""
+    if not stockfish or not _on("PUZZLES"):
+        return 0
+    from chess_trainer.training import puzzles
+    return puzzles.add_from_game(_meta(raw, my_side, opp), moves, evals, my_color, _engine(stockfish),
+                                 raw.get("clocks"), (raw.get("clock") or {}).get("initial"))
+
+
+def puzzles_for_raw(raw: dict, username: str, stockfish: str, think: float) -> int:
+    """Puzzles for an already-imported game (the backfill): evals from Lichess or local Stockfish."""
+    players = raw.get("players", {})
+    me = username.lower()
+    ids = {c: ((players.get(c) or {}).get("user") or {}).get("id", "") for c in ("white", "black")}
+    if ids["white"] == me:
+        my_color, my_side, opp_side = chess.WHITE, "white", "black"
+    elif ids["black"] == me:
+        my_color, my_side, opp_side = chess.BLACK, "black", "white"
+    else:
+        return 0
+    board = chess.Board()
+    moves = []
+    for san in (raw.get("moves") or "").split():
+        mv = board.parse_san(san)
+        moves.append(mv)
+        board.push(mv)
+    if len(moves) < 4:
+        return 0
+    got = _lichess_evals(raw, len(moves)) or _local_evals(moves, stockfish, think, my_color)
+    return _puzzles(raw, moves, got[0], my_color, my_side, players.get(opp_side) or {}, stockfish)
+
+
 def _uci_moves(raw: dict, limit: int = 30) -> Optional[List[str]]:
     board = chess.Board()
     out = []
@@ -236,6 +284,10 @@ def analyse_game(raw: dict, username: str, trie, db, stockfish: Optional[str], t
     errs = stats.errors_by_phase(evals, my_color, phases)
     ply12 = EVAL_MOVE * 2
     eval12 = round(sign * evals[ply12] / 100, 2) if len(evals) > ply12 else None
+    try:
+        _puzzles(raw, moves, evals, my_color, my_side, opp, stockfish)
+    except Exception as e:
+        print(f"[import] puzzles for {raw.get('id')} skipped: {e}")
 
     # book exit + weak spots
     exit_info = None
@@ -368,12 +420,7 @@ def run_import() -> None:
                     _save_store(store)
                     print(f"[import] {i}/{len(todo)} analysed")
     finally:
-        for eng in _ENGINES:
-            try:
-                eng.quit()
-            except Exception:
-                pass
-        _ENGINES.clear()
+        close_engines()
     store["newest"] = newest
     _save_store(store)
     print(f"[import] done: {len(store['games'])} games in {STORE_FILE}")
