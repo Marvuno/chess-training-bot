@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/static/favicon.ico">
+  <title>{{ label }} - {{ bot_name }}</title>
+  {% include "_style.html" %}
+</head>
+<body>
+  <div class="shell">
+    {% include "_nav.html" %}
+    {% from "_report_macros.html" import acc4 %}
+    <header class="masthead">
+      <div>
+        <div class="masthead-title">{{ label }}</div>
+        <div class="masthead-sub">
+          {{ t.style_name }}{% if opening %}: {{ opening }}{% endif %} &middot; {{ 'Maia' if t.opponent == 'maia' else 'Stockfish' }}
+        </div>
+      </div>
+      <div class="masthead-meta">
+        <span class="stat"><a href="/championship">&larr; All Championships</a></span>
+      </div>
+    </header>
+
+    <section class="panel">
+      <div class="champ-facts">
+        <div><div class="sub-label">Result</div>
+          <div class="champ-big res-{{ 'w' if status == 'You Won' else ('l' if status.endswith(' Won') else 'd') }}">{{ status }}</div></div>
+        <div><div class="sub-label">Your Record (W-D-L)</div><div class="champ-big wdl">{{ t.you }}-{{ t.draws }}-{{ t.bot }}</div></div>
+        <div><div class="sub-label">Games</div><div class="champ-big">{{ games|length }}</div></div>
+        <div><div class="sub-label">First To</div><div class="champ-big">{{ t.wins_needed }} Wins</div></div>
+      </div>
+      <p class="muted" style="font-size:13.5px;margin:12px 0 0">
+        Style: {{ t.style_name }}{% if opening %} &middot; Fixed Opening: {{ opening }}{% endif %}
+        &middot; {{ bot_name }} Played With {{ 'Maia' if t.opponent == 'maia' else 'Stockfish' }}
+        &middot; Started {{ t.started }}{% if t.ended %} &middot; Ended {{ t.ended }}{% endif %}</p>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2 class="panel-title">Games</h2></div>
+      {% if not games %}
+        <p class="empty-note">No Games Played in This Championship.</p>
+      {% else %}
+        <div style="overflow-x:auto"><table class="rc">
+          <thead><tr><th>Game</th><th>Date</th><th>You</th><th>Result</th><th>Record (W-D-L)</th>
+            <th class="num">{{ bot_name }} Rating</th><th>Opening</th><th class="num">Moves</th>
+            <th class="cmp">Accuracy %</th><th></th></tr></thead>
+          <tbody>
+          {% for g in games %}
+            <tr>
+              <td>{{ g.number }}</td>
+              <td class="muted">{{ g.date }}</td>
+              <td>{{ g.user_color|title }}</td>
+              <td class="res res-{{ 'w' if g.score == 1 else ('l' if g.score == 0 else 'd') }}">
+                {{ 'Win' if g.score == 1 else ('Loss' if g.score == 0 else 'Draw') }}</td>
+              <td class="wdl">{{ g.record }}</td>
+              <td class="num">{% if g.log.bot_played_at %}{{ g.log.bot_played_at }}{% if g.log.bot_rating_after is not none and g.log.bot_rating_after != g.log.bot_played_at %}
+                <span class="muted">&rarr; {{ g.log.bot_rating_after }}</span>{% endif %}{% else %}&mdash;{% endif %}</td>
+              <td>{{ g.opening or g.log.opening or '—' }}</td>
+              <td class="num">{{ ((g.log.plies + 1) // 2) if g.log.plies else '—' }}</td>
+              <td class="cmp">{{ acc4(g.log.accuracy) }}</td>
+              <td style="white-space:nowrap"><a href="/review/{{ g.game_id }}">Review</a> &middot;
+                <a href="https://lichess.org/{{ g.game_id }}" target="_blank" rel="noreferrer">Lichess</a></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table></div>
+        <p class="muted" style="font-size:12px;margin-top:10px">
+          <b>{{ bot_name }} Rating</b> = the level {{ bot_name }} played at in that game &rarr; its rating after the game
+          ({{ 'Lichess Scale' if t.opponent == 'maia' else 'Engine Scale' }}).
+          <b>Accuracy %</b> = Lichess Method, Whole Game (Blank Until the Game Has Been Analysed).</p>
+      {% endif %}
+    </section>
+  </div>
+</body>
+</html>

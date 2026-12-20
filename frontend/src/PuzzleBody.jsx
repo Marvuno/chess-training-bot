@@ -95,6 +95,7 @@ export default function PuzzleBody({ initial }) {
   const [phase, setPhase] = useState("");
   const [source, setSource] = useState("");
   const [tt, setTt] = useState(false);
+  const [opening, setOpening] = useState(initial.opening || "");   // from the Report Card's "Puzzles From It"
   const [pz, setPz] = useState(null);           // current puzzle (no answer)
   const [loading, setLoading] = useState(false);
   const [sel, setSel] = useState(null);
@@ -108,7 +109,7 @@ export default function PuzzleBody({ initial }) {
   const toggleSound = (on) => { setSound(on); try { localStorage.setItem("reviewSound", on ? "on" : "off"); } catch (e) { /* ignore */ } };
   const play = (fn, d = 0) => { if (sound && fn) fn(d); };
 
-  const qs = useCallback(() => `phase=${phase}&source=${source}&tt=${tt ? 1 : 0}`, [phase, source, tt]);
+  const qs = useCallback(() => `phase=${phase}&source=${source}&tt=${tt ? 1 : 0}&opening=${encodeURIComponent(opening)}`, [phase, source, tt, opening]);
 
   const load = useCallback(async (skip = "") => {
     setLoading(true); setSel(null); setTries(0); setResult(null); setNote(null);
@@ -226,6 +227,12 @@ export default function PuzzleBody({ initial }) {
               <div key={k}><div className="sub-label">{k}</div><div className="pz-num">{v == null ? 0 : v}</div></div>
             ))}
           </div>
+          {opening && (
+            <div className="field-hint" style={{ marginTop: 12 }}>
+              Only Puzzles From the <b>{opening}</b>.{" "}
+              <a href="#" onClick={(e) => { e.preventDefault(); setOpening(""); try { history.replaceState(null, "", "/puzzles"); } catch (x) { /* ignore */ } }}>Show All Openings</a>
+            </div>
+          )}
           <div className="sub-label" style={{ marginTop: 14 }}>Phase</div>
           <div className="sides" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
             {PHASES.map(([v, l]) => (

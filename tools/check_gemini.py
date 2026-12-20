@@ -1,5 +1,5 @@
 """Check your Gemini key and models. Run from the project folder:
-    .venv\\Scripts\\python.exe scripts\\check_gemini.py
+    .venv\\Scripts\\python.exe tools\\check_gemini.py
 
 It lists the Flash models your key can use and sends one tiny request to the
 models the coach uses, printing exactly what Google answers.

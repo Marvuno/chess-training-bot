@@ -31,11 +31,11 @@ MIN_LINE_PLIES = 6      # Browse skips broad lines decided in the first 3 moves 
 
 
 def _book():
-    from opening_book import lichess_openings_explorer as book_mod
+    from chess_trainer.openings import lichess_openings_explorer as book_mod
     if book_mod._LOCAL_BOOK is not None:
         return book_mod._LOCAL_BOOK
-    from opening_book.crawler import OPENING_BOOK_FILE
-    from opening_book.query_db import load_trie
+    from chess_trainer.openings.crawler import OPENING_BOOK_FILE
+    from chess_trainer.openings.query_db import load_trie
     return load_trie(OPENING_BOOK_FILE)
 
 
@@ -73,7 +73,7 @@ def _split(name: str):
 
 
 def _build(trie: dict) -> dict:
-    from opening_book import query_db as db
+    from chess_trainer.openings import query_db as db
 
     best: Dict[str, tuple] = {}
 
@@ -123,7 +123,7 @@ def _index() -> dict:
 
 def name_for_path(path: List[str]) -> Optional[str]:
     """'Scotch Game: Göring Gambit (Move 7)' for a position inside a named opening."""
-    from opening_book import query_db as db
+    from chess_trainer.openings import query_db as db
     trie = _book()
     node, name, at = trie, None, 0
     for i, u in enumerate(path):
@@ -226,7 +226,7 @@ def search(q: str, limit: int = 40) -> dict:
         rows.sort(key=lambda t: (0 if t[1] else 1, -t[1], -t[0]["prob"]))
         out = [_row(e, w) for e, w in rows[:limit]]
         if not any(r["path"] == path for r in out):
-            from opening_book import query_db as db
+            from chess_trainer.openings import query_db as db
             trie = _book()
             node = db.get_node_by_path(trie, path) or {}
             name = node.get("opening_name")

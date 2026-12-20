@@ -48,7 +48,7 @@ from chess_trainer.config import BOT_NAME
 from chess_trainer.bot import maia
 import dataclasses
 import random
-from opening_book import lichess_openings_explorer
+from chess_trainer.openings import lichess_openings_explorer
 
 load_dotenv()
 API_TOKEN = os.getenv("LICHESS_BOT_TOKEN")

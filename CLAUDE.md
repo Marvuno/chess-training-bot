@@ -22,36 +22,40 @@ The tool is single-user. The bot only accepts challenges from `LICHESS_USERNAME`
 |---|---|
 | Start the app (Windows) | `LAUNCH.bat` → runs `.venv\Scripts\python.exe -m chess_trainer`, serves `http://localhost:8000` |
 | Start the app (other) | `python -m chess_trainer` |
-| Deepen the book manually | `DEEPEN.bat "Scotch Game: Scotch Gambit"` (deepening is normally automatic) |
-| Tidy an old `.env` | `.venv\Scripts\python.exe scripts\tidy_env.py` (keeps values, drops defaults/obsolete keys, saves `.env.bak`) |
+| Deepen the book manually | `tools\DEEPEN.bat "Scotch Game: Scotch Gambit"` (deepening is normally automatic) |
+| Install Maia-3 (optional) | `tools\SETUP_MAIA.bat` → `engines/maia3-src`, `engines/maia3-env` |
+| Tidy an old `.env` | `.venv\Scripts\python.exe tools\tidy_env.py` (keeps values, drops defaults/obsolete keys, saves `.env.bak`) |
 | Tests | `python -m pytest -q tests` |
-| Rebuild the front end | `npm install` then `npm run build` → writes `chess_trainer/web/static/ui/dist/bundle.js` |
+| Rebuild the front end | `cd frontend`, `npm install`, `npm run build` → writes `chess_trainer/web/static/ui/dist/bundle.js` |
 
 **Requirements**
 - Python venv with `requirements.txt` (direct dependencies only).
-- Stockfish: found automatically (`config.stockfish_path()`): `STOCKFISH_PATH` if set, else the Windows exe in `stockfish/`, else a system install.
+- Stockfish: found automatically (`config.stockfish_path()`): `STOCKFISH_PATH` if set, else the Windows exe in `engines/stockfish/` (or `stockfish/` in the root, for older installs), else a system install. A `STOCKFISH_PATH` written for the old location is also found under `engines/`.
 - A Lichess token for an account already upgraded to BOT, with scopes `bot:play`, `challenge:write` and `board:play`. The bot's account name is read from the token at start (`LICHESS_BOT_NAME` optional).
 
-**`bundle.js` is committed and must stay up to date.** The end user does not have npm. After any `.jsx` change, rebuild and ship the new bundle.
+**`bundle.js` is committed and must stay up to date** (`.gitignore` un-ignores `chess_trainer/web/static/ui/dist/`). The end user does not have npm. After any `.jsx` change, rebuild and ship the new bundle.
 
 ## Layout
 
+Top level is kept short: only what people open directly, plus folders.
 ```
-LAUNCH.bat / DEEPEN.bat     Windows launchers
+LAUNCH.bat                  Starts the app (the one thing most users run)
+README.md / CLAUDE.md / LICENSE
 .env_example                Short settings template (required + common); advanced settings are in README
 requirements.txt            Direct Python dependencies
 data/                       ALL personal data (created by the app, git-ignored except data/opening_book.json)
-scripts/
-  build-frontend.js         npm run build / watch
+engines/
+  stockfish/                Bundled Stockfish (Windows exe + source/wiki)
+  maia3-env/, maia3-src/    Optional Maia-3, created by tools/SETUP_MAIA.bat (git-ignored)
+tools/                      Things run by hand, rarely
+  DEEPEN.bat                Deepen the opening book along chosen openings (runs chess_trainer.openings.deepen)
+  SETUP_MAIA.bat            Optional Maia-3 install into engines/
   tidy_env.py               One-off tidy of an existing .env
   check_gemini.py           Diagnoses the Gemini key/models (lists Flash models, one test call each)
-stockfish/                  Bundled Stockfish (Windows exe + source/wiki)
-tests/                      pytest tests for profile, openings, trie queries
-opening_book/               The opening-book library (independent of the web app)
-  lichess_openings_explorer.py  Loads/holds the live local book (_LOCAL_BOOK); book move choice; BOOK_MAX_PLY
-  query_db.py               Trie helpers: load_trie, normalize_castling, route_probability, choose_book_move
-  deepen.py                 Targeted deepening along an opening's path; merges into data/opening_book.json
-  crawler.py                Original book crawler (masters explorer)
+frontend/                   Front-end source and build (only needed to change the UI; output is committed)
+  src/                      React: SetupBody.jsx, DrillBody.jsx, ReviewBody.jsx, PuzzleBody.jsx, index.jsx (mounts)
+  package.json, package-lock.json, webpack.config.js, build.js   (npm run build / watch)
+tests/                      pytest tests
 chess_trainer/
   __main__.py               Entry point: python -m chess_trainer → web.ui.run_server()
   __init__.py               Imports config first, so .env is loaded before any module reads settings
@@ -74,22 +78,26 @@ chess_trainer/
   review/                   Analysing your games
     analysis_stats.py       Lichess-style accuracy, win%, judgments, phases, Elo expected/performance
     lichess_import.py       Imports your own Lichess games (vs humans) into data/my_games.json
+    dashboard.py            Report Card "At a Glance": strongest/weakest, biggest leaks, monthly trend
     game_review.py          Game Review: key moments via Stockfish (data/game_reviews.json)
     llm_coach.py            Gemini coach: rewrites Game Review facts into coaching text, answers "Ask the Coach"
-  openings/                 Online opening data
+  openings/                 The opening book and online opening data
+    lichess_openings_explorer.py  Loads/holds the live local book (_LOCAL_BOOK); book move choice; BOOK_MAX_PLY
+    query_db.py             Trie helpers: load_trie, normalize_castling, route_probability, choose_book_move
+    deepen.py               Targeted deepening along an opening's path; merges into data/opening_book.json
+    crawler.py              Original book crawler (masters explorer); OPENING_BOOK_FILE
     book_deepening.py       Background queue that deepens chosen openings via the explorer API
     club_db.py              Lichess player-database explorer (club-level moves), cached in data/
   web/                      The browser app
     ui.py                   Flask app + all routes; owns PROFILE (BotProfile) and the single event listener
     templates/              Jinja pages: index (setup), drill, report, games, review, review_list, tournament;
                             shared _style (design system + fonts), _nav (top navigation), _report_macros
-    static/ui/src/          React: SetupBody.jsx, DrillBody.jsx, ReviewBody.jsx, index.jsx (mounts)
-    static/ui/dist/         Built bundle.js (committed)
+    static/ui/dist/         Built bundle.js (committed; source in frontend/src)
     static/pieces/          Cburnett SVG pieces (licence in README.txt there)
     static/favicon.ico      Browser-tab icon
 ```
 
-Import convention: `from chess_trainer.<group> import <module>` (e.g. `from chess_trainer.bot import coach`). New data files must go through `config.data_path("name.json", "OPTIONAL_ENV_OVERRIDE")`.
+Import convention: `from chess_trainer.<group> import <module>` (e.g. `from chess_trainer.bot import coach`, `from chess_trainer.openings import query_db`). There is no top-level `opening_book` package any more. New data files must go through `config.data_path("name.json", "OPTIONAL_ENV_OVERRIDE")`.
 
 ## Pages and routes (`chess_trainer/web/ui.py`)
 
@@ -101,13 +109,13 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 | `GET /api/openings?path[]=…` | Children of a position, for the Full Move Tree |
 | `GET /api/openings/top` | Top 100 specific lines for the Browse list (all / White's choice / Black's choice) |
 | `GET /api/openings/search?q=` | Search by words in any order, or by moves |
-| `GET /drill` | **Opening Trainer** page |
+| `GET /drill` | **Opening Trainer** page. `?line=<opening>&side=white\|black` preselects (exact name, else the first `<line>:` variation, else added to the list) |
 | `POST /api/drill/start`, `/api/drill/move`, `/api/drill/hint`; `GET /api/drill/prep` | Opening Trainer session API and Prep Priorities |
 | `GET /report` | **Opening report card.** Covers your Lichess games vs humans (White/Black filter via `mg_side`) and your games vs the bot, plus weak spots and recent bot games. |
 | `GET /report/games` | Imported Lichess games table (filters, 100 per page) |
 | `POST /report/delete-bot-game` | Delete a bot game record (imported games cannot be deleted) |
 | `GET /puzzles` | Puzzles page (`PuzzleBody.jsx`): stats, filters, backfill job, board |
-| `GET /api/puzzles/next` | Next puzzle without its answer (`?phase=&source=lichess\|castle&tt=0\|1&skip=id`) + summary |
+| `GET /api/puzzles/next` | Next puzzle without its answer (`?phase=&source=lichess\|castle&tt=0\|1&opening=<family>&skip=id`) + summary |
 | `POST /api/puzzles/answer` | `{id, move, first}` or `{id, give_up}` → correct / not; when done, the answer, line, game move and `fen_after` |
 | `POST /api/puzzles/retire` / `/api/puzzles/backfill` / `GET /api/puzzles/status` | Hide a bad puzzle / start the backfill (`{months}`) / job progress |
 | `GET /review` | Game Review list: bot games and imported Lichess games, with search and source filter |
@@ -186,11 +194,12 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 
 ### Engines: Stockfish (default) or Maia-3 (optional) (`bot/maia.py`)
 - After the opening, Castle's moves come from Stockfish (weakened, `strength.settings_for`) or Maia-3. Chosen per game on the Play page (`PROFILE.opponent`, saved as `settings.opponent` in repertoire.json) or per Championship (`t["opponent"]`, fixed for all its games, returned by `game_info`). Default "stockfish". Opening Trainer, Game Review, Puzzles, coach, draws and resigning always use Stockfish.
-- **Maia-3 is an optional, separate install** (AGPL-3.0, github.com/CSSLab/maia3): `SETUP_MAIA.bat` clones it to `maia3-src/`, creates `maia3-env/` (its own Python + PyTorch), installs it and caches the model. Both folders are git-ignored; never copy Maia code or weights into this repo. `config.maia_uci_path()` finds `maia3-env/Scripts/maia3-uci.exe` (or `MAIA_UCI_PATH`); if missing, Maia options are greyed out and everything else works.
+- **Maia-3 is an optional, separate install** (AGPL-3.0, github.com/CSSLab/maia3): `tools/SETUP_MAIA.bat` clones it to `engines/maia3-src/`, creates `engines/maia3-env/` (its own Python + PyTorch), installs it and caches the model. Both folders are git-ignored; never copy Maia code or weights into this repo. `config.maia_uci_path()` finds `engines/maia3-env/Scripts/maia3-uci.exe`, then the old root `maia3-env/` (or `MAIA_UCI_PATH`); if missing, Maia options are greyed out and everything else works.
 - Run as a UCI engine: `[maia3-uci, --model MAIA_MODEL, --device cpu, --no-use-amp]`; options `SelfElo`/`OppoElo` = the Maia rating (Lichess scale); moves with `Limit(nodes=1)` (instant; no simulated human thinking time, by the user's choice). Options reported by the installed version: Elo, SelfElo, OppoElo, Temperature (default 1.0), TopP, MultiPV.
 - If Maia fails to start, the game falls back to Stockfish with a chat note; if a single move fails, Stockfish plays that move.
 - Aggressive style with Maia: `tournament_styles.aggressive_maia_move` = most forcing of Maia's top 5 human moves that Stockfish rates within `AGGRESSIVE_MARGIN` of the best of them.
 - Game Review shows the engine for bot games: list label "<name> (Stockfish|Maia)", review header "Vs <name> (<engine>)" (`game_review._engine_label`; old saved reviews look it up in training_log on load).
+- The Report Card has a sticky **Jump To** bar (`nav.toc`) linking to section ids `lichess-games`, `bot-games`, `bot-openings`, `weak-spots`, `recent-games` (`.anchor` adds scroll margin). Keep the ids if sections are renamed.
 - The Report Card's bot-games tables have no Mistakes + Blunders columns (user's choice); the Lichess-games tables keep them.
 - Records: training_log games carry `engine` ("stockfish" default for old games, `training_log.engine_of`). The Report Card combines both with an engine pill and an All / Stockfish / Maia filter (`?engine=`); performance and average ratings are per engine only (mixed-engine opening rows show "—").
 
@@ -285,6 +294,11 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 - A spot is **mastered** after `WEAK_SPOT_MASTERED` (3) correct visits in a row. Mastered spots are no longer counted.
 
 ### Report card (`web/templates/report.html`)
+- **At a Glance** (`_dashboard.html`, data from `review/dashboard.py`, `?dash=lichess|castle|all`, default lichess). An opening = family (before ":") × your colour. Ranked only with `MIN_GAMES` (10) games that have `expected`; ranking by `pp` = 100 × (score − expected) / n. Strongest/weakest: top 3 per colour with pp > 0 / < 0. Leaks: 5 with the most negative `points` (= score − expected summed). Each leak gets `phase_gap` (phase accuracy − your overall) and `diagnosis`: `opening_prep` (you leave the book first ≥ 60% and exit eval ≤ −0.3), else the worst phase if ≤ −3, else `results`. `due_spots` = weak spots of that family/side with streak < MASTERED_STREAK. `trend` = monthly pp, last 12 months.
+- Charts are inline SVG built in Jinja (no chart library): diverging bars (`diverging` macro; labels truncated at 26 chars, full name in the `<title>` tooltip), leak bars, phase-gap bars, a monthly line (hollow dots = under 10 games, clamped at ±40 with the real value in the tooltip). Colours `--pos #5aa0d8` / `--neg #d0743a`, validated colour-blind safe on the dark surface; text stays in text colours. `from_json` Jinja filter is registered in `ui.py` for the macro data.
+- Leak buttons: `/drill?line=&side=`, `/puzzles?opening=` (`PuzzleBody` reads `initial.opening`, shows a "Show All Openings" reset), `/report/games?opening=&side=` (Lichess only).
+- All `table.rc` tables sort on header click (small script at the end of `report.html`; numbers parsed from the cell start, "—" sorts last).
+- Recent Games shows the last 15 (`build_report(engine, all_recent)`, `?recent=all` shows all; `recent_total`).
 - **Your Lichess games (vs humans)**, per opening:
 
   | Column | Meaning |
@@ -360,13 +374,13 @@ Daily zips of these files are kept in `backups/` (project root), also personal.
 When distributing an update, ship everything **except**:
 - `.venv`, `node_modules`, `.git`, `__pycache__`
 - `.env`, `.env.bak`
-- `data/`, `backups/`, `maia3-env/`, `maia3-src/`
+- `data/`, `backups/`, `engines/maia3-env/`, `engines/maia3-src/` (and the old root `maia3-env/`, `maia3-src/`)
 
-The user copies the new files over the project folder, so anything shipped overwrites theirs. Copying never deletes, so removed or moved code files linger until the user mirrors `chess_trainer/` (see README, "Updating").
+The user copies the new files over the project folder, so anything shipped overwrites theirs. Copying never deletes, so removed or moved code files linger in folders that aren't mirrored. The update command mirrors `chess_trainer/`, `tests/`, `tools/`, `frontend/` and `engines/stockfish/` (see README, "Updating"); when a top-level file is removed, tell the user to delete it.
 
 ## Settings (`.env`)
 
-`.env_example` holds only the required and common settings. Every other setting has a built-in default and is documented in README ("Advanced Settings"). `scripts/tidy_env.py` rewrites an old `.env` in the new layout.
+`.env_example` holds only the required and common settings. Every other setting has a built-in default and is documented in README ("Advanced Settings"). `tools/tidy_env.py` rewrites an old `.env` in the new layout.
 
 | Variable | Default | Where |
 |---|---|---|
@@ -398,14 +412,14 @@ The user copies the new files over the project folder, so anything shipped overw
 | `IMPORT_MAX` / `IMPORT_WORKERS` / `IMPORT_ANALYSIS_TIME` / `IMPORT_WEAK_SPOTS` | 0 / 3 / 0.05 / on | review/lichess_import |
 | `PUZZLES` / `PUZZLE_VERIFY_TIME` | on / 0.8 | training/puzzles (on: imports make puzzles) |
 | `BACKUP` | on | config (daily zip of `data/`) |
-| `MAIA_MODEL` / `MAIA_UCI_PATH` | 23m / auto (`maia3-env`) | bot/maia (optional Maia-3) |
+| `MAIA_MODEL` / `MAIA_UCI_PATH` | 23m / auto (`engines/maia3-env`) | bot/maia (optional Maia-3) |
 | `LICHESS_DB_SPEEDS` | blitz,rapid | openings/club_db |
 | `REVIEW_SWEEP_TIME` / `REVIEW_DEEP_TIME` | 0.08 / 0.8 s | review/game_review |
 | `GEMINI_MODEL` / `GEMINI_LITE_MODEL` / `COACH_LLM` | gemini-flash-latest / gemini-flash-lite-latest / on | review/llm_coach |
 | `EXPLORER_TOKEN` | the bot token | explorer calls |
 | `DATA_DIR` and file overrides (`TRAINING_LOG_FILE`, `MY_GAMES_FILE`, `BOT_STRENGTH_FILE`, `LICHESS_DB_CACHE`, `REPERTOIRE_FILE`, `REVIEW_FILE`, `OPENING_BOOK_FILE`) | `data/…` | config.data_path |
 
-When adding a setting: give it a default in code, add it to this table and README's Advanced Settings, and to `ADVANCED` in `scripts/tidy_env.py`. Only add it to `.env_example` if most users will want to change it.
+When adding a setting: give it a default in code, add it to this table and README's Advanced Settings, and to `ADVANCED` in `tools/tidy_env.py`. Only add it to `.env_example` if most users will want to change it.
 
 ## Visual design (`web/templates/_style.html`)
 - **Concept:** a chess club room at night, in onyx: near-black neutral greys (no green tint), walnut and maple board, brass fittings. Kept muted and low-contrast on purpose so it is easy on the eyes: no glows, flat buttons, soft text colour.
@@ -433,6 +447,6 @@ When adding a setting: give it a default in code, add it to this table and READM
   - a manual deepen button;
 - **Repeatable analysis.** Use fixed-depth or fixed-time `engine.analyse` calls. Pass `game=object()` where repeatable fixed-depth results are needed.
 - **No phase split** in accuracy or mistake stats on the report.
-- **Front-end changes** go in `static/ui/src/*.jsx`. Rebuild `bundle.js` afterwards. Templates share CSS via `_style.html` and table macros via `_report_macros.html`.
+- **Front-end changes** go in `frontend/src/*.jsx`. Rebuild `bundle.js` afterwards. Templates share CSS via `_style.html` and table macros via `_report_macros.html`.
 - **Keep this file current.** Update CLAUDE.md in the same change whenever a feature, route, setting or data file changes.
 - **Tests:** run `pytest` after backend changes. To test the event loop and Opening Trainer without network access, patch `trainer.client`, `robust_stream_incoming_events` and `create_challenge` with fakes.

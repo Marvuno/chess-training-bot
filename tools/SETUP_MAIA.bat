@@ -1,14 +1,16 @@
 @echo off
-rem Optional: installs Maia-3 (human-like engine) into maia3-env\, separate from the bot's .venv.
+rem Optional: installs Maia-3 (human-like engine) into engines\maia3-env\, separate from the bot's .venv.
 rem Maia-3 is a separate project (https://github.com/CSSLab/maia3, AGPL-3.0) - nothing from it is in this repo.
-cd /d "%~dp0"
+cd /d "%~dp0.."
+if not exist "engines" mkdir engines
+cd engines
 setlocal
 
 if not exist "maia3-src\pyproject.toml" (
   where git >nul 2>nul
   if errorlevel 1 (
     echo Git not found. Download the ZIP from https://github.com/CSSLab/maia3 ,
-    echo unzip it here and rename the folder to maia3-src, then run this again.
+    echo unzip it into the engines folder and rename it to maia3-src, then run this again.
     pause
     exit /b 1
   )

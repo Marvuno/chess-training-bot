@@ -152,7 +152,7 @@ class Coach:
     def trie(self):
         """Always the live book, so a book deepened mid-game is used at once."""
         try:
-            from opening_book import lichess_openings_explorer as book_mod
+            from chess_trainer.openings import lichess_openings_explorer as book_mod
             return book_mod._LOCAL_BOOK if book_mod._LOCAL_BOOK is not None else self._trie
         except Exception:
             return self._trie

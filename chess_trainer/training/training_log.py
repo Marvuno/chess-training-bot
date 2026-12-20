@@ -150,7 +150,7 @@ def engine_of(g: dict) -> str:
     return "maia" if g.get("engine") == "maia" else "stockfish"
 
 
-def build_report(engine: str = "") -> dict:
+def build_report(engine: str = "", all_recent: bool = False) -> dict:
     """Aggregate the log into what the report card page shows.
     engine: "" = all games, or "stockfish" / "maia" only. Ratings of the two engines are on
     different scales (engine vs Lichess), so performance ratings are always per engine."""
@@ -269,7 +269,8 @@ def build_report(engine: str = "") -> dict:
         "weak_spots": spots,
         "due_count": sum(1 for s in spots if not s["mastered"]),
         "mastered_count": sum(1 for s in spots if s["mastered"]),
-        "recent": list(reversed(games[-15:])),
+        "recent": list(reversed(games if all_recent else games[-15:])),
+        "recent_total": len(games),
         "total_games": total,
         "mastered_streak": MASTERED_STREAK,
     }

@@ -3,7 +3,7 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from opening_book import query_db
+from chess_trainer.openings import query_db
 
 from chess_trainer.config import data_path
 BOOK_PATH = data_path("opening_book.json")

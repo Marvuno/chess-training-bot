@@ -27,13 +27,13 @@ def enabled() -> bool:
 
 
 def pending(targets: List[str]) -> List[str]:
-    from opening_book import deepen as deepen_mod
+    from chess_trainer.openings import deepen as deepen_mod
     return deepen_mod.pending_targets([t for t in targets if t])
 
 
 def _worker() -> None:
-    from opening_book import deepen as deepen_mod
-    from opening_book import lichess_openings_explorer as book_mod
+    from chess_trainer.openings import deepen as deepen_mod
+    from chess_trainer.openings import lichess_openings_explorer as book_mod
     while True:
         with _lock:
             targets = list(dict.fromkeys(_queue))
@@ -85,8 +85,8 @@ def start(targets: List[str]) -> Optional[str]:
 
 def book_reach(path: List[str]) -> Optional[int]:
     """How many half-moves deep the live book goes along ``path``'s opening."""
-    from opening_book import lichess_openings_explorer as book_mod
-    from opening_book.deepen import depth_below
+    from chess_trainer.openings import lichess_openings_explorer as book_mod
+    from chess_trainer.openings.deepen import depth_below
     trie = book_mod._LOCAL_BOOK
     if trie is None or book_mod.local_db is None or not path:
         return None

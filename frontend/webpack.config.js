@@ -1,9 +1,9 @@
 const path = require("path");
 module.exports = {
   mode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
-  entry: "./chess_trainer/web/static/ui/src/index.jsx",
+  entry: path.resolve(__dirname, "src/index.jsx"),
   output: {
-    path: path.resolve(__dirname, "./chess_trainer/web/static/ui/dist"),
+    path: path.resolve(__dirname, "../chess_trainer/web/static/ui/dist"),
     filename: "bundle.js",
     publicPath: "/static/ui/dist/"
   },

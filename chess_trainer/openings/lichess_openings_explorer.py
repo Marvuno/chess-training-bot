@@ -2,13 +2,8 @@ import random
 import os
 import sys
 
-from opening_book.query_db import get_opening_name_for_moves
+from chess_trainer.openings.query_db import get_opening_name_for_moves
 
-# When run directly (e.g. ``python chess_trainer/lichess_openings_explorer.py``)
-# we need to add the repository root to ``sys.path`` so that imports of the
-# ``chess_trainer`` package succeed.
-if __package__ is None or __package__ == "":
-    sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 try:  # optional dependency for reading .env
     from dotenv import load_dotenv
 except Exception:  # pragma: no cover - optional dependency
@@ -30,7 +25,7 @@ except Exception:  # pragma: no cover - optional dependency
 
 # local opening book utilities (may not be present??)
 try:
-    from opening_book import query_db as local_db
+    from chess_trainer.openings import query_db as local_db
 except Exception:  # pragma: no cover - optional dependency
     local_db = None
 

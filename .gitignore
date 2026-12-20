@@ -219,6 +219,9 @@ game_reviews.json
 
 backups/
 
-# Optional Maia-3 add-on (separate install, see README)
+# Optional Maia-3 add-on (separate install, see README) - in engines/ (or the root, for older installs)
 maia3-env/
 maia3-src/
+
+# The built front end IS committed (users don't need Node.js); "dist/" above would hide it
+!chess_trainer/web/static/ui/dist/

@@ -1,6 +1,6 @@
 """Tidy your .env: keeps your values, drops settings that are just the default
 or no longer used, and lays it out like .env_example. Your old file is kept as
-.env.bak. Run once:   .venv\\Scripts\\python.exe scripts\\tidy_env.py
+.env.bak. Run once:   .venv\\Scripts\\python.exe tools\\tidy_env.py
 """
 import os
 import re
@@ -71,7 +71,7 @@ def main():
         elif k == "LICHESS_BOT_NAME":
             dropped.append(f"{k} (now read from your token automatically)")
         elif (v == "" or v == default or v in DROP_IF_SAME.get(k, [])
-              or (k == "STOCKFISH_PATH" and v.replace(chr(92), "/").endswith("stockfish/stockfish-windows-x86-64-universal.exe"))):
+              or (k == "STOCKFISH_PATH" and v.replace(chr(92), "/").endswith("stockfish-windows-x86-64-universal.exe"))):
             dropped.append(f"{k} (same as default)")
         else:
             kept.append(f'{k}="{v}"')

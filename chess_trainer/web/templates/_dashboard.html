@@ -1,0 +1,211 @@
+{#- Report Card dashboard (data from review/dashboard.py, as `d`).
+    Charts are plain inline SVG: no chart library. Colours (validated for the dark
+    surface, colour-blind safe): above expected = --pos (blue), below = --neg (orange).
+    Every mark has a <title> tooltip; numbers are also written as text. -#}
+{% macro pp(v) -%}{% if v is none %}&mdash;{% else %}{{ '%+d' % v }}%{% endif %}{%- endmacro %}
+{% macro side_tag(c) -%}<span class="dash-side dash-side-{{ c }}" title="{{ c|title }}">{{ 'W' if c == 'white' else 'B' }}</span>{%- endmacro %}
+
+{# diverging bar chart: rows = [{label, value(pp), title}], centred on 0 #}
+{% macro diverging(rows, max_abs, uid) -%}
+  {% set lw = 230 %}{% set W = 680 %}{% set rh = 26 %}{% set H = rows|length * rh + 8 %}
+  {% set half = (W - lw - 110) / 2 %}{% set zx = lw + 55 + half %}
+  <svg class="dash-chart" viewBox="0 0 {{ W }} {{ H }}" width="100%" role="img" aria-labelledby="{{ uid }}-t">
+    <title id="{{ uid }}-t">Score versus expected by opening, in percentage points</title>
+    <line x1="{{ zx }}" x2="{{ zx }}" y1="0" y2="{{ H }}" class="dash-zero" />
+    {% for r in rows %}
+      {% set y = loop.index0 * rh + 4 %}
+      {% set w = (r.value|abs) / max_abs * half %}
+      <g class="dash-row">
+        <title>{{ r.title }}</title>
+        <rect x="0" y="{{ y }}" width="{{ W }}" height="{{ rh }}" fill="transparent" />
+        <text x="{{ lw - 8 }}" y="{{ y + rh / 2 + 4 }}" text-anchor="end" class="dash-label">{{ r.label }}</text>
+        {% if r.value >= 0 %}
+          <rect x="{{ zx }}" y="{{ y + 6 }}" width="{{ [w, 2]|max }}" height="{{ rh - 12 }}" rx="3" class="dash-pos" />
+          <text x="{{ zx + w + 6 }}" y="{{ y + rh / 2 + 4 }}" class="dash-val">{{ '%+d' % r.value }}%</text>
+        {% else %}
+          <rect x="{{ zx - w }}" y="{{ y + 6 }}" width="{{ [w, 2]|max }}" height="{{ rh - 12 }}" rx="3" class="dash-neg" />
+          <text x="{{ zx - w - 6 }}" y="{{ y + rh / 2 + 4 }}" text-anchor="end" class="dash-val">{{ '%+d' % r.value }}%</text>
+        {% endif %}
+      </g>
+    {% endfor %}
+  </svg>
+{%- endmacro %}
+
+{% macro opening_rows(rs) -%}
+  {%- set out = [] -%}
+  {%- for r in rs -%}
+    {%- set _ = out.append({"label": (r.family|truncate(26, True, "…", 0)) ~ (" (W)" if r.color == "white" else " (B)"), "value": r.pp,
+        "title": r.family ~ " as " ~ r.color|title ~ ": scored " ~ r.score_pct ~ "% vs " ~ r.expected_pct ~ "% expected over " ~ r.games ~ " games (" ~ r.w ~ " W / " ~ r.d ~ " D / " ~ r.l ~ " L)"}) -%}
+  {%- endfor -%}
+  {{- out|tojson -}}
+{%- endmacro %}
+
+<section class="panel anchor dash" id="dashboard">
+  <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+    <h2 class="panel-title">Your Openings at a Glance</h2>
+    <div class="engine-filter" style="margin:0">
+      {% for v, l in (("lichess", "Lichess Games"), ("castle", "Vs " ~ bot_name), ("all", "Both")) %}
+        <a class="pill{{ ' is-on' if d.source == v }}" href="/report?dash={{ v }}#dashboard">{{ l }}</a>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% if not d.games %}
+    <p class="empty-note">No games yet for this view. Import your Lichess games (below) or play {{ bot_name }}.</p>
+  {% else %}
+  <div class="dash-tiles">
+    <div class="dash-tile"><div class="sub-label">Games</div><div class="dash-big">{{ d.games }}</div>
+      <div class="dash-note">{{ d.ranked|length }} Openings With {{ d.min_games }}+ Games Ranked</div></div>
+    <div class="dash-tile"><div class="sub-label">Score vs Expected</div>
+      <div class="dash-big {{ 'is-pos' if (d.overall_pp or 0) >= 0 else 'is-neg' }}">{{ pp(d.overall_pp) }}</div>
+      <div class="dash-note">Above or Below What the Rating Gaps Predict</div></div>
+    <div class="dash-tile"><div class="sub-label">Accuracy by Phase</div>
+      <div class="dash-phases">
+        {% for p in ("opening", "middlegame", "endgame") %}
+          {% set v = d.overall_acc[p] %}
+          <div title="Average {{ p }} accuracy (bar scale 50 to 100): {{ v if v is not none else 'n/a' }}%">
+            <div class="dash-phase-bar"><i style="height: {{ [[((v or 50) - 50) * 2, 4]|max, 100]|min }}%"></i></div>
+            <span>{{ (v|round|int) if v is not none else '—' }}</span><small>{{ {"opening": "Opening", "middlegame": "Middle", "endgame": "End"}[p] }}</small>
+          </div>
+        {% endfor %}
+      </div></div>
+    <div class="dash-tile"><div class="sub-label">Weak Spots Due</div><div class="dash-big">{{ d.due_total }}</div>
+      <div class="dash-note"><a href="#weak-spots">See Weak Spots</a></div></div>
+  </div>
+
+  <div class="dash-grid">
+    {% for c in ("white", "black") %}
+      <div class="dash-card">
+        <h3 class="dash-h">As {{ c|title }}</h3>
+        <div class="dash-two">
+          <div>
+            <div class="sub-label">Strongest</div>
+            {% for r in d.strongest[c] %}
+              <div class="dash-li"><span>{{ r.family }}</span><b class="is-pos">{{ pp(r.pp) }}</b><small>{{ r.games }} Games</small></div>
+            {% else %}<div class="dash-note">None Above Expected Yet</div>{% endfor %}
+          </div>
+          <div>
+            <div class="sub-label">Weakest</div>
+            {% for r in d.weakest[c] %}
+              <div class="dash-li"><span>{{ r.family }}</span><b class="is-neg">{{ pp(r.pp) }}</b><small>{{ r.games }} Games</small></div>
+            {% else %}<div class="dash-note">None Below Expected</div>{% endfor %}
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  {% if d.leaks %}
+  <h3 class="dash-h" style="margin-top:22px">Biggest Leaks: What to Improve</h3>
+  <p class="dash-note" style="margin-top:-4px">Ranked by points lost against what the ratings predicted &mdash; how far below expected, times how often you play it.</p>
+  {% set maxlost = (d.leaks|map(attribute="points")|min)|abs %}
+  <div class="dash-leaks">
+    {% for r in d.leaks %}
+      <div class="dash-leak">
+        <div class="dash-leak-head">
+          <span class="dash-rank">{{ loop.index }}</span>
+          <b>{{ r.family }}</b> {{ side_tag(r.color) }}
+          <span class="dash-note">{{ r.games }} Games &middot; {{ r.w }} W / {{ r.d }} D / {{ r.l }} L</span>
+          <span class="dash-lost" title="{{ r.points }} game points below expected">{{ r.points }} Points</span>
+        </div>
+        <svg class="dash-lostbar" viewBox="0 0 400 10" preserveAspectRatio="none" aria-hidden="true">
+          <rect x="0" y="1" width="400" height="8" rx="4" class="dash-track" />
+          <rect x="0" y="1" width="{{ [((r.points|abs) / maxlost * 400), 4]|max }}" height="8" rx="4" class="dash-neg" />
+        </svg>
+        <div class="dash-leak-body">
+          <div>
+            <div class="sub-label">Accuracy vs Your Average</div>
+            <svg class="dash-gap" viewBox="0 0 250 66" role="img" aria-label="Phase accuracy compared with your average">
+              <line x1="150" x2="150" y1="0" y2="66" class="dash-zero" />
+              {% for p in ("opening", "middlegame", "endgame") %}
+                {% set g = r.phase_gap[p] %}{% set y = loop.index0 * 22 %}
+                <g><title>{{ p|title }}: {{ r.acc[p] if r.acc[p] is not none else 'n/a' }}% vs your {{ d.overall_acc[p] }}% average</title>
+                  <text x="0" y="{{ y + 14 }}" class="dash-label-s">{{ p|title }}</text>
+                  {% if g is not none %}
+                    {% set w = [[(g|abs) * 4, 2]|max, 40]|min %}
+                    <rect x="{{ 150 if g >= 0 else 150 - w }}" y="{{ y + 5 }}" width="{{ w }}" height="12" rx="3" class="{{ 'dash-pos' if g >= 0 else 'dash-neg' }}" />
+                    <text x="{{ 150 + w + 5 if g >= 0 else 150 - w - 5 }}" y="{{ y + 14 }}" text-anchor="{{ 'start' if g >= 0 else 'end' }}" class="dash-label-s">{{ '%+.1f' % g }}</text>
+                  {% else %}<text x="156" y="{{ y + 14 }}" class="dash-label-s">—</text>{% endif %}
+                </g>
+              {% endfor %}
+            </svg>
+          </div>
+          <div class="dash-diag">
+            <div class="sub-label">Where It Goes Wrong</div>
+            <p>
+              {% if r.diagnosis == "opening_prep" %}
+                <b>Opening Preparation.</b> You Leave the Book First {{ r.exit_by_you }}% of the Time (Around Move {{ r.exit_move|round|int }}), and the Eval Is {{ '%+.1f' % r.exit_eval }} Right After. Drill the Line.
+              {% elif r.diagnosis in ("opening", "middlegame", "endgame") %}
+                <b>The {{ r.diagnosis|title }}.</b> Your {{ r.diagnosis|title }} Accuracy Here Is {{ '%.1f' % (r.phase_gap[r.diagnosis]|abs) }} Points Below Your Average.
+                {% if r.diagnosis == "opening" %}Study the Typical Plans, Not Just the Moves.{% else %}Review These Games and Solve Their Puzzles.{% endif %}
+              {% else %}
+                <b>No Single Phase Stands Out.</b> Accuracy Is Close to Your Average; the Results Are Worse Than Expected. Review a Few Losses.
+              {% endif %}
+            </p>
+            <p class="dash-note">Book Exit: {% if r.exit_move %}Move {{ r.exit_move|round|int }}, You Leave First {{ r.exit_by_you }}%, Eval {{ '%+.1f' % (r.exit_eval or 0) }}{% else %}&mdash;{% endif %}
+              {% if r.pp_recent is not none and r.n_recent >= 3 %} &middot; Last 30 Days: {{ pp(r.pp_recent) }} ({{ r.n_recent }} Games) vs {{ pp(r.pp_older) }} Before{% endif %}</p>
+          </div>
+        </div>
+        <div class="dash-actions">
+          <a class="btn btn-ghost" href="/drill?line={{ r.family|urlencode }}&side={{ r.color }}">Drill It in Opening Trainer</a>
+          <a class="btn btn-ghost" href="/puzzles?opening={{ r.family|urlencode }}">Puzzles From It</a>
+          {% if d.source != "castle" %}<a class="btn btn-ghost" href="/report/games?opening={{ r.family|urlencode }}&side={{ r.color }}">See the Games</a>{% endif %}
+          {% if r.due_spots %}<a class="btn btn-ghost" href="#weak-spots">{{ r.due_spots }} Weak Spot{{ '' if r.due_spots == 1 else 's' }} Due</a>{% endif %}
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if d.ranked %}
+    <h3 class="dash-h" style="margin-top:22px">Every Ranked Opening: Score vs Expected</h3>
+    {% set top = d.ranked[:8] %}{% set bottom = d.ranked[-8:] if d.ranked|length > 8 else [] %}
+    {% set shown = top + (bottom|reject("in", top)|list) %}
+    {% set rows = opening_rows(shown)|from_json %}
+    {% set mx = [rows|map(attribute="value")|map("abs")|max, 5]|max %}
+    {{ diverging(rows, mx, "div-top") }}
+    {% if d.ranked|length > shown|length %}
+      <details class="dash-more"><summary>Show All {{ d.ranked|length }} Ranked Openings</summary>
+        {% set allrows = opening_rows(d.ranked)|from_json %}
+        {{ diverging(allrows, [allrows|map(attribute="value")|map("abs")|max, 5]|max, "div-all") }}
+      </details>
+    {% endif %}
+    <p class="dash-note"><span class="dash-key dash-pos"></span> Scored Above Expected &nbsp; <span class="dash-key dash-neg"></span> Below Expected.
+      Hover a Bar for the Details. Openings With Fewer Than {{ d.min_games }} Games ({{ d.unranked }}) Aren't Ranked.</p>
+  {% endif %}
+
+  {% if d.trend|length >= 2 %}
+    <h3 class="dash-h" style="margin-top:22px">Trend: Score vs Expected by Month</h3>
+    {% set W = 640 %}{% set H = 170 %}{% set pl = 44 %}{% set pr = 32 %}{% set pt = 12 %}{% set pb = 26 %}
+    {% set vals = d.trend|map(attribute="pp")|list %}
+    {% set lim = [[vals|map("abs")|max, 10]|max, 40]|min %}
+    {% set n = d.trend|length %}
+    {% set step = (W - pl - pr) / ([n - 1, 1]|max) %}
+    <svg class="dash-chart" viewBox="0 0 {{ W }} {{ H }}" width="100%" role="img" aria-label="Monthly score versus expected">
+      {% for t in (lim, 0, -lim) %}
+        {% set y = pt + (lim - t) / (2 * lim) * (H - pt - pb) %}
+        <line x1="{{ pl }}" x2="{{ W - pr }}" y1="{{ y }}" y2="{{ y }}" class="{{ 'dash-zero' if t == 0 else 'dash-grid' }}" />
+        <text x="{{ pl - 6 }}" y="{{ y + 4 }}" text-anchor="end" class="dash-label-s">{{ '%+d' % t if t else '0' }}%</text>
+      {% endfor %}
+      {% set pts = [] %}
+      {% for m in d.trend %}
+        {% set v = [[m.pp, lim]|min, -lim]|max %}
+        {% set _ = pts.append(((pl + loop.index0 * step)|round(1))|string ~ "," ~ ((pt + (lim - v) / (2 * lim) * (H - pt - pb))|round(1))|string) %}
+      {% endfor %}
+      <polyline points="{{ pts|join(' ') }}" class="dash-line" />
+      {% for m in d.trend %}
+        {% set v = [[m.pp, lim]|min, -lim]|max %}
+        {% set x = pl + loop.index0 * step %}{% set y = pt + (lim - v) / (2 * lim) * (H - pt - pb) %}
+        <g class="dash-pt"><title>{{ m.month }}: {{ '%+.1f' % m.pp }} points vs expected over {{ m.games }} games{{ ' (few games - unreliable)' if m.games < 10 else '' }}</title>
+          <circle cx="{{ x }}" cy="{{ y }}" r="12" fill="transparent" />
+          <circle cx="{{ x }}" cy="{{ y }}" r="4.5" class="{{ 'dash-dot' if m.games >= 10 else 'dash-dot-hollow' }}" />
+        </g>
+        {% if loop.first or loop.last or loop.index0 % 3 == 0 %}
+          <text x="{{ x }}" y="{{ H - 6 }}" text-anchor="middle" class="dash-label-s">{{ m.month }}</text>
+        {% endif %}
+      {% endfor %}
+    </svg>
+    <p class="dash-note">Hollow Points = Months With Fewer Than 10 Games (Treat With Care). Hover a Point for the Numbers.</p>
+  {% endif %}
+  {% endif %}
+</section>

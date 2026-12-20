@@ -357,7 +357,7 @@ def analyse_game(raw: dict, username: str, trie, db, stockfish: Optional[str], t
 
 # ---- the import job ------------------------------------------------------------------
 def run_import() -> None:
-    from opening_book import lichess_openings_explorer as book_mod
+    from chess_trainer.openings import lichess_openings_explorer as book_mod
     username = (_env("LICHESS_USERNAME", "") or "").strip()
     if not username:
         raise RuntimeError("Set LICHESS_USERNAME in .env first.")

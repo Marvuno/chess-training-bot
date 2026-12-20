@@ -89,7 +89,7 @@ def moves(seq: List[str]) -> Optional[List[dict]]:
         _cooldown_until = _t.time() + COOLDOWN
         print(f"[club-db] lookup failed ({e}); pausing club lookups for 10 minutes")
         return None
-    from opening_book.query_db import standard_uci
+    from chess_trainer.openings.query_db import standard_uci
     board = chess.Board()
     try:
         for u in seq:

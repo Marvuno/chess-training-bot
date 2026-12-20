@@ -5,9 +5,9 @@ the openings you name (e.g. to move 10 or 12) using the Lichess Masters
 explorer, without re-crawling the whole tree.
 
 Usage (from the project folder):
-    .venv\\Scripts\\python.exe -m opening_book.deepen "Scotch Game: Scotch Gambit"
-    .venv\\Scripts\\python.exe -m opening_book.deepen "Ruy Lopez" "Caro-Kann Defense" --plies 24
-    .venv\\Scripts\\python.exe -m opening_book.deepen "e4 e5 Nf3 Nc6 d4 exd4 Bc4"   (a move list)
+    .venv\\Scripts\\python.exe -m chess_trainer.openings.deepen "Scotch Game: Scotch Gambit"
+    .venv\\Scripts\\python.exe -m chess_trainer.openings.deepen "Ruy Lopez" "Caro-Kann Defense" --plies 24
+    .venv\\Scripts\\python.exe -m chess_trainer.openings.deepen "e4 e5 Nf3 Nc6 d4 exd4 Bc4"   (a move list)
 or just double-click DEEPEN.bat and type the names.
 
 Needs a Lichess token (the explorer requires one): it uses LICHESS_BOT_TOKEN
@@ -35,7 +35,7 @@ try:
 except ImportError:  # pragma: no cover
     pass
 
-from opening_book.query_db import find_matching_nodes, get_node_by_path, route_probability
+from chess_trainer.openings.query_db import find_matching_nodes, get_node_by_path, route_probability
 
 from chess_trainer.config import data_path
 BOOK_FILE = data_path("opening_book.json", "OPENING_BOOK_FILE")
@@ -94,7 +94,7 @@ class Explorer:
 
 # ---- book helpers ------------------------------------------------------------
 def load_book(path: str) -> dict:
-    from opening_book.query_db import normalize_castling
+    from chess_trainer.openings.query_db import normalize_castling
     with open(path, encoding="utf-8") as f:
         return normalize_castling(json.load(f))
 
@@ -107,7 +107,7 @@ def save_book(book: dict, path: str) -> None:
 
 
 def merge_moves(node: dict, moves: list, min_games: int, path: Optional[List[str]] = None) -> None:
-    from opening_book.query_db import standard_uci
+    from chess_trainer.openings.query_db import standard_uci
     board = chess.Board()
     for u in path or []:
         board.push_uci(u)

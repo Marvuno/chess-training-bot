@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 import webbrowser
 from typing import List, Optional
@@ -16,7 +17,7 @@ import requests
 import html
 
 # Helper to load and walk the trie
-from opening_book.crawler import OPENING_BOOK_FILE
+from chess_trainer.openings.crawler import OPENING_BOOK_FILE
 import json
 
 # When this module is run directly ``__package__`` will be ``None`` and relative
@@ -151,10 +152,10 @@ def build_options(name_list: List[str], field: str, selected: Optional[List[str]
 
 def load_trie():
     """The live (already loaded, castling-normalised, possibly deepened) book."""
-    from opening_book import lichess_openings_explorer as book_mod
+    from chess_trainer.openings import lichess_openings_explorer as book_mod
     if book_mod._LOCAL_BOOK is not None:
         return book_mod._LOCAL_BOOK
-    from opening_book.query_db import load_trie as _load
+    from chess_trainer.openings.query_db import load_trie as _load
     return _load(OPENING_BOOK_FILE)
 
 def get_subtree(node: dict):
@@ -293,6 +294,20 @@ def _tournament_record(game_id):
 
 
 app.jinja_env.globals["tournament_record"] = _tournament_record
+app.jinja_env.filters["from_json"] = json.loads
+
+
+def _championship_opening(tid):
+    """Jinja helper: the fixed opening of a Fixed Openings championship (else None)."""
+    try:
+        from chess_trainer.bot import tournament
+        t = tournament.get(int(tid))
+        return tournament.opening_name(t) if t else None
+    except Exception:
+        return None
+
+
+app.jinja_env.globals["championship_opening"] = _championship_opening
 
 
 
@@ -450,9 +465,21 @@ def drill_page() -> str:
     from chess_trainer.training import line_drill
     ticked = _deepen_targets()
     names = [t for t in ticked if "," not in t]
+    openings = line_drill.opening_names()
+    side = PROFILE.preferred_color if PROFILE.preferred_color in ("white", "black") else "white"
+    # /drill?line=<opening>&side=<colour>: preselect (the Report Card's "Drill It" button)
+    line = (request.args.get("line") or "").strip()
+    if line:
+        known = [o["name"] for o in openings]
+        pick = line if line in known else next((n for n in known if n.startswith(line + ":")), "")
+        if not pick:
+            pick = line
+            openings = [{"name": line, "note": "", "weak": False}] + openings
+        names = [pick] + [n for n in names if n != pick]
+    if request.args.get("side") in ("white", "black"):
+        side = request.args["side"]
     return render_template("drill.html", state={
-        "ticked": names, "openings": line_drill.opening_names(),
-        "side": PROFILE.preferred_color if PROFILE.preferred_color in ("white", "black") else "white",
+        "ticked": names, "openings": openings, "side": side,
     }, **setup_status())
 
 
@@ -576,7 +603,8 @@ def tournament_abandon():
 # ---- puzzles -------------------------------------------------------------------
 def _puzzle_filters(src) -> dict:
     return {"include_tt": str(src.get("tt", "")).lower() in ("1", "true", "on"),
-            "phase": src.get("phase") or "", "source": src.get("source") or ""}
+            "phase": src.get("phase") or "", "source": src.get("source") or "",
+            "opening": src.get("opening") or ""}
 
 
 @app.route("/puzzles")
@@ -585,7 +613,30 @@ def puzzles_page():
     from chess_trainer.review import lichess_import
     games = lichess_import.load_store()["games"]
     return render_template("puzzles.html", state={
-        "summary": puzzles.summary(), "imported": len(games), "job": puzzles.STATE})
+        "summary": puzzles.summary(), "imported": len(games), "job": puzzles.STATE,
+        "opening": request.args.get("opening", "")})
+
+
+@app.route("/championship/<int:tid>")
+@app.route("/tournament/<int:tid>")
+def championship_detail(tid: int):
+    """One championship: its settings, result and every game with basic stats."""
+    from chess_trainer.bot import tournament
+    from chess_trainer.training import training_log
+    t = tournament.get(tid)
+    if not t:
+        return redirect(url_for("champ_page"))
+    logs = {g.get("id"): g for g in training_log.load().get("games", [])}
+    running = tournament.running_records(t)
+    games = []
+    for g in sorted(t.get("games", []), key=lambda g: g["number"]):
+        lg = logs.get(g["game_id"], {})
+        games.append({**g, "record": running.get(g["number"]), "log": lg})
+    status = ("Running" if t.get("winner") is None and not t.get("ended")
+              else "You Won" if t.get("winner") == "you"
+              else f"{BOT_NAME} Won" if t.get("winner") == "bot" else "Abandoned")
+    return render_template("championship_detail.html", t=t, games=games, status=status,
+                           opening=tournament.opening_name(t), label=tournament.label(t))
 
 
 @app.route("/api/puzzles/next")
@@ -696,7 +747,9 @@ def report() -> str:
     from chess_trainer.review import lichess_import
     eng = request.args.get("engine", "")
     eng = eng if eng in ("stockfish", "maia") else ""
-    return render_template("report.html", r=training_log.build_report(eng),
+    from chess_trainer.review import dashboard
+    dash = dashboard.build(request.args.get("dash", "lichess"))
+    return render_template("report.html", d=dash, r=training_log.build_report(eng, request.args.get("recent") == "all"),
                            mg=lichess_import.build_report(),
                            mg_side=request.args.get("side", "") if request.args.get("side") in ("white", "black") else "",
                            **setup_status())

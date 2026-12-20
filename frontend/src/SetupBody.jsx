@@ -1,4 +1,4 @@
-// chess_trainer/web/static/ui/src/SetupBody.jsx
+// frontend/src/SetupBody.jsx
 // The whole interactive setup body: openings tree (lazy-loaded from /api/openings),
 // search, selected lines, board preview of the hovered/last-selected line,
 // bot strength slider and opponent fields. Rendered into #react-root inside the

@@ -78,7 +78,8 @@
       </section>
 
       <section class="panel">
-        <div class="panel-head"><h2 class="panel-title">Games</h2><span class="panel-note">Started {{ t.started }}</span></div>
+        <div class="panel-head"><h2 class="panel-title">Games</h2><span class="panel-note">Started {{ t.started }} &middot;
+          <a href="/championship/{{ t.id }}">Full Details</a></span></div>
         {% if not t.games %}
           <p class="empty-note">No Games Yet. Press Play Next Game to Start Game 1.</p>
         {% else %}
@@ -152,33 +153,38 @@
       {% else %}
         <div class="shelf">
           {% for tr in trophies %}
-            <div class="trophy">
+            <a class="trophy" href="/championship/{{ tr.id }}" title="View This Championship's Games">
               {{ trophy(72) }}
               <div class="plaque">
                 <b>Championship #{{ tr.id }}</b>
-                <span>{{ tr.style_name }} &middot; {{ 'Maia' if tr.opponent == 'maia' else 'Stockfish' }}</span>
+                <span>{{ tr.style_name }}{% if tr.fixed_line %}: {{ tr.fixed_line.name or 'Custom Line' }}{% endif %}
+                  &middot; {{ 'Maia' if tr.opponent == 'maia' else 'Stockfish' }}</span>
                 <span class="plaque-score">{{ tr.you }}-{{ tr.draws }}-{{ tr.bot }} (W-D-L)</span>
                 <span class="muted">{{ (tr.ended or '')[:10] }}</span>
               </div>
-            </div>
+            </a>
           {% endfor %}
         </div>
       {% endif %}
     </section>
 
-    {% set others = finished|rejectattr("winner", "equalto", "you")|list %}
+    {% set others = finished %}
     {% if others %}
       <section class="panel">
         <div class="panel-head"><h2 class="panel-title">History</h2></div>
         <table class="rc">
-          <thead><tr><th>Championship</th><th>Style</th><th>Engine</th><th>Result</th><th>Record (W-D-L)</th><th>Ended</th></tr></thead>
+          <thead><tr><th>Championship</th><th>Style</th><th>Engine</th><th>Result</th><th>Record (W-D-L)</th><th>Ended</th><th></th></tr></thead>
           <tbody>
           {% for h in others %}
-            <tr><td>#{{ h.id }}</td><td>{{ h.style_name }}</td>
+            <tr class="row-link" onclick="location.href='/championship/{{ h.id }}'">
+              <td><a href="/championship/{{ h.id }}">#{{ h.id }}</a></td>
+              <td>{{ h.style_name }}{% if h.fixed_line %}: {{ h.fixed_line.name or 'Custom Line' }}{% endif %}</td>
               <td>{{ 'Maia' if h.opponent == 'maia' else 'Stockfish' }}</td>
-              <td>{{ (bot_name ~ ' Won') if h.winner == 'bot' else 'Abandoned' }}</td>
+              <td class="{{ 'res res-w' if h.winner == 'you' else ('res res-l' if h.winner == 'bot' else 'muted') }}">
+                {{ 'You Won' if h.winner == 'you' else ((bot_name ~ ' Won') if h.winner == 'bot' else 'Abandoned') }}</td>
               <td class="wdl">{{ h.you }}-{{ h.draws }}-{{ h.bot }}</td>
-              <td class="muted">{{ h.ended }}</td></tr>
+              <td class="muted">{{ h.ended }}</td>
+              <td><a href="/championship/{{ h.id }}">View Games</a></td></tr>
           {% endfor %}
           </tbody>
         </table>

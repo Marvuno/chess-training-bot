@@ -323,7 +323,7 @@ def _backfill(months: int) -> int:
 
 
 # ---- practice -------------------------------------------------------------------------
-def _visible(p: dict, include_tt: bool, phase: str, source: str) -> bool:
+def _visible(p: dict, include_tt: bool, phase: str, source: str, opening: str = "") -> bool:
     if p.get("retired"):
         return False
     if not include_tt and p.get("time_trouble"):
@@ -334,12 +334,14 @@ def _visible(p: dict, include_tt: bool, phase: str, source: str) -> bool:
         return False
     if source == "lichess" and p.get("source") == "bot":
         return False
+    if opening and (p.get("opening") or "").split(":")[0].strip() != opening.split(":")[0].strip():
+        return False
     return True
 
 
-def summary(include_tt: bool = False, phase: str = "", source: str = "") -> dict:
+def summary(include_tt: bool = False, phase: str = "", source: str = "", opening: str = "") -> dict:
     now = time.time()
-    ps = [p for p in _load()["puzzles"].values() if _visible(p, include_tt, phase, source)]
+    ps = [p for p in _load()["puzzles"].values() if _visible(p, include_tt, phase, source, opening)]
     seen = [p for p in ps if p.get("seen")]
     return {
         "total": len(ps),
@@ -352,10 +354,11 @@ def summary(include_tt: bool = False, phase: str = "", source: str = "") -> dict
     }
 
 
-def next_puzzle(include_tt: bool = False, phase: str = "", source: str = "", skip: str = "") -> Optional[dict]:
+def next_puzzle(include_tt: bool = False, phase: str = "", source: str = "", skip: str = "",
+                opening: str = "") -> Optional[dict]:
     """Due puzzles first (oldest due), then new ones (from your most recent games)."""
     now = time.time()
-    ps = [p for p in _load()["puzzles"].values() if _visible(p, include_tt, phase, source) and p["id"] != skip]
+    ps = [p for p in _load()["puzzles"].values() if _visible(p, include_tt, phase, source, opening) and p["id"] != skip]
     due = sorted([p for p in ps if p.get("seen") and p.get("due", 0) <= now], key=lambda p: p.get("due", 0))
     if due:
         return due[0]

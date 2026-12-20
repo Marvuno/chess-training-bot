@@ -88,6 +88,21 @@ def trophies() -> list:
     return [t for t in finished() if t.get("winner") == "you"]
 
 
+def get(tid: int) -> Optional[dict]:
+    """A championship by number (running or finished)."""
+    data = _load()
+    for t in ([data["active"]] if data.get("active") else []) + data.get("finished", []):
+        if t.get("id") == tid:
+            return t
+    return None
+
+
+def opening_name(t: dict) -> Optional[str]:
+    """The fixed opening's name for a Fixed Openings championship."""
+    fl = t.get("fixed_line") or None
+    return (fl.get("name") or "Custom Line") if fl else None
+
+
 def label(t: dict) -> str:
     return f"Championship #{t['id']}"
 

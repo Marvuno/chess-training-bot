@@ -5,7 +5,7 @@ const webpack = require('webpack');
 const args = process.argv.slice(2);
 const isWatch = args.includes('--watch');
 
-const configPath = path.resolve(__dirname, '..', 'webpack.config.js');
+const configPath = path.resolve(__dirname, 'webpack.config.js');
 let config = require(configPath);
 if (typeof config === 'function') {
   config = config({});

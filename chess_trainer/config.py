@@ -59,11 +59,16 @@ def migrate_data() -> None:
 migrate_data()
 
 
-BUNDLED_STOCKFISH = os.path.join(PROJECT_ROOT, "stockfish", "stockfish-windows-x86-64-universal.exe")
+# Engines live in engines/ (older installs: stockfish/ and maia3-env/ in the project root still work)
+ENGINES_DIR = os.path.join(PROJECT_ROOT, "engines")
+_SF_EXE = "stockfish-windows-x86-64-universal.exe"
+BUNDLED_STOCKFISH = next((p for p in (os.path.join(ENGINES_DIR, "stockfish", _SF_EXE),
+                                      os.path.join(PROJECT_ROOT, "stockfish", _SF_EXE)) if os.path.isfile(p)),
+                         os.path.join(ENGINES_DIR, "stockfish", _SF_EXE))
 
 
 def stockfish_path() -> Optional[str]:
-    """STOCKFISH_PATH if set, else the Stockfish shipped in stockfish/ (Windows),
+    """STOCKFISH_PATH if set, else the Stockfish shipped in engines/stockfish/ (Windows),
     else one installed on the system."""
     env_path = os.getenv("STOCKFISH_PATH")
     if env_path:
@@ -71,6 +76,9 @@ def stockfish_path() -> Optional[str]:
             env_path = os.path.join(PROJECT_ROOT, env_path)
         if os.path.isfile(env_path):
             return env_path
+        moved = os.path.join(ENGINES_DIR, os.path.relpath(env_path, PROJECT_ROOT))  # path from before engines/
+        if os.path.isfile(moved):
+            return moved
     if os.name == "nt" and os.path.isfile(BUNDLED_STOCKFISH):
         return BUNDLED_STOCKFISH
     for p in ("/usr/games/stockfish", "/usr/local/bin/stockfish", "/opt/homebrew/bin/stockfish"):
@@ -113,14 +121,16 @@ def backup_data() -> Optional[str]:
 
 
 def maia_uci_path() -> Optional[str]:
-    """Maia-3 (optional add-on): MAIA_UCI_PATH if set, else the maia3-env folder in the project."""
+    """Maia-3 (optional add-on): MAIA_UCI_PATH if set, else engines/maia3-env (or maia3-env in the
+    project root, where earlier versions installed it)."""
     override = (os.getenv("MAIA_UCI_PATH") or "").strip().strip('"')
     if override:
         return override if os.path.exists(override) else None
-    for rel in (("maia3-env", "Scripts", "maia3-uci.exe"), ("maia3-env", "bin", "maia3-uci")):
-        path = os.path.join(PROJECT_ROOT, *rel)
-        if os.path.exists(path):
-            return path
+    for base in (ENGINES_DIR, PROJECT_ROOT):
+        for rel in (("maia3-env", "Scripts", "maia3-uci.exe"), ("maia3-env", "bin", "maia3-uci")):
+            path = os.path.join(base, *rel)
+            if os.path.exists(path):
+                return path
     return None
 
 

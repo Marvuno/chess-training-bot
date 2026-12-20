@@ -44,7 +44,7 @@
     .del-btn:hover { background: rgba(224,102,111,.15); }
   </style>
 </head>
-<body>
+<body id="top">
   <div class="shell">
     {% include "_nav.html" %}
     <header class="masthead">
@@ -58,8 +58,24 @@
       </div>
     </header>
 
+    <nav class="toc" aria-label="Report Card Sections">
+      <span class="toc-label">Jump To</span>
+      <a href="#dashboard">At a Glance</a>
+      <a href="#lichess-games">My Lichess Games</a>
+      <span class="toc-group">{{ bot_name }}:</span>
+      <a href="#bot-games">Summary</a>
+      {% if r.total_games %}
+        <a href="#bot-openings">By Opening</a>
+        <a href="#weak-spots">Weak Spots</a>
+        <a href="#recent-games">Recent Games</a>
+      {% endif %}
+      <a href="#top" class="toc-top">&uarr; Top</a>
+    </nav>
 
-    <section class="panel" style="margin-bottom:20px">
+
+    {% include "_dashboard.html" %}
+
+    <section class="panel anchor" id="lichess-games" style="margin-bottom:20px">
       <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center">
         <h2 class="panel-title">My Lichess Games (vs Humans)</h2>
         <form method="post" action="/import" style="margin:0">
@@ -119,7 +135,7 @@
       {% endif %}
     </section>
 
-    <h2 class="panel-title" style="margin:6px 0 4px">Games vs {{ bot_name }}</h2>
+    <h2 class="panel-title anchor" id="bot-games" style="margin:6px 0 4px">Games vs {{ bot_name }}</h2>
     <div class="engine-filter">
       {% for v, l in (("", "All Games"), ("stockfish", "Stockfish"), ("maia", "Maia")) %}
         <a class="pill{{ ' is-on' if r.engine == v }}" href="/report{{ '?engine=' ~ v if v }}">{{ l }}{% if v %} ({{ r.engine_counts[v] }}){% endif %}</a>
@@ -142,7 +158,7 @@
     </div>
 
     <div class="stack">
-      <section class="panel">
+      <section class="panel anchor" id="bot-openings">
         <h2 class="panel-title" style="margin-bottom:12px">By Opening</h2>
         <div class="tbl-wrap"><table class="rc">
           <thead><tr>
@@ -171,7 +187,7 @@
           <b>Book Exit</b> and <b>Accuracy %</b> Mean the Same as in the Section Above.</p>
       </section>
 
-      <section class="panel">
+      <section class="panel anchor" id="weak-spots">
         <h2 class="panel-title" style="margin-bottom:12px">Weak Spots</h2>
         {% if r.weak_spots %}
         <div class="tbl-wrap"><table class="rc">
@@ -199,8 +215,15 @@
         {% else %}<p class="muted">None Yet.</p>{% endif %}
       </section>
 
-      <section class="panel">
-        <h2 class="panel-title" style="margin-bottom:12px">Recent Games</h2>
+      <section class="panel anchor" id="recent-games">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px">
+          <h2 class="panel-title" style="margin:0">Recent Games</h2>
+          {% if r.recent_total > 15 %}
+            {% set keep = ('engine=' ~ request.args.get('engine') ~ '&') if request.args.get('engine') else '' %}
+            {% if request.args.get('recent') == 'all' %}<a href="/report?{{ keep }}#recent-games">Show the Last 15</a>
+            {% else %}<a href="/report?{{ keep }}recent=all#recent-games">Show All {{ r.recent_total }} Games</a>{% endif %}
+          {% endif %}
+        </div>
         <div class="tbl-wrap"><table class="rc">
           <thead><tr><th>Date</th><th>Engine</th><th>Opening</th><th>You</th><th>Result</th><th class="num">{{ bot_name }} Rating</th>
             <th class="cmp">Book Exit</th>
@@ -221,7 +244,7 @@
               <td class="cmp">{% if g.book_exit %}Move {{ g.book_exit.move }} <span class="muted">({{ g.book_exit.by|title }})</span>{% else %}<span class="muted">—</span>{% endif %}</td>
               <td class="cmp">{{ acc4(g.accuracy) }}</td>
               <td class="muted">
-                {% if g.tournament %}<a class="pill pill-brass" href="/championship">Championship #{{ g.tournament.id }}, Game {{ g.tournament.number }}{% set rec = tournament_record(g.id) %}{% if rec %} ({{ rec }}){% endif %}</a>{% endif %}
+                {% if g.tournament %}<a class="pill pill-brass" href="/championship/{{ g.tournament.id }}">Championship #{{ g.tournament.id }}, Game {{ g.tournament.number }}{% set rec = tournament_record(g.id) %}{% if rec %} ({{ rec }}){% endif %}{% set fo = championship_opening(g.tournament.id) %}{% if fo %} &middot; {{ fo }}{% endif %}</a>{% endif %}
                 {% if g.drill %}<span class="pill">Drill</span>{% endif %}
                 {% if g.sideline %}<span class="pill">Sideline {{ g.sideline }}</span>{% endif %}
               </td>
@@ -237,5 +260,37 @@
     </div>
     {% endif %}
   </div>
+<script>
+/* Click a column heading to sort the table (click again to reverse). */
+(function () {
+  function key(td) {
+    if (!td) return "";
+    var t = (td.getAttribute("data-sort") || td.textContent).trim();
+    var m = t.replace(/[,%+\u2212]/g, function (c) { return c === "\u2212" ? "-" : ""; }).match(/^-?\d+(\.\d+)?/);
+    return m ? parseFloat(m[0]) : t.toLowerCase();
+  }
+  document.querySelectorAll("table.rc").forEach(function (tbl) {
+    var ths = tbl.querySelectorAll("thead th");
+    ths.forEach(function (th, i) {
+      if (!th.textContent.trim()) return;
+      th.classList.add("sortable"); th.title = "Sort by " + th.textContent.trim();
+      th.addEventListener("click", function () {
+        var body = tbl.tBodies[0]; if (!body) return;
+        var asc = th.getAttribute("data-dir") !== "asc";
+        ths.forEach(function (h) { h.removeAttribute("data-dir"); });
+        th.setAttribute("data-dir", asc ? "asc" : "desc");
+        var rows = Array.prototype.slice.call(body.rows).filter(function (r) { return r.cells.length === ths.length; });
+        rows.sort(function (a, b) {
+          var x = key(a.cells[i]), y = key(b.cells[i]);
+          if (x === "\u2014" || x === "") return 1; if (y === "\u2014" || y === "") return -1;
+          if (typeof x === "number" && typeof y === "number") return asc ? x - y : y - x;
+          return asc ? String(x).localeCompare(String(y)) : String(y).localeCompare(String(x));
+        });
+        rows.forEach(function (r) { body.appendChild(r); });
+      });
+    });
+  });
+})();
+</script>
 </body>
 </html>

@@ -109,7 +109,7 @@ def _engine_mode(seq: List[str]) -> bool:
 
 
 def _book():
-    from opening_book import lichess_openings_explorer as book_mod
+    from chess_trainer.openings import lichess_openings_explorer as book_mod
     return book_mod._LOCAL_BOOK, book_mod.local_db
 
 
@@ -121,7 +121,7 @@ def resolve(target: str):
     target = (target or "").strip()
     if not target:
         return None, None
-    from opening_book.deepen import parse_move_list
+    from chess_trainer.openings.deepen import parse_move_list
     moves = parse_move_list(target)
     if moves:
         return "Custom Line", moves

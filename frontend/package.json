@@ -2,8 +2,8 @@
   "name": "chess_trainer",
   "version": "0.1.0",
   "scripts": {
-    "build": "node scripts/build-frontend.js",
-    "watch": "node scripts/build-frontend.js --watch"
+    "build": "node build.js",
+    "watch": "node build.js --watch"
   },
   "dependencies": {
     "react": "^18.3.1",

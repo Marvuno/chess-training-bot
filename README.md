@@ -126,8 +126,8 @@ Each engine keeps **its own rating**, shown at the top right of the Play page (h
 ### Optional: Maia-3 (human-like engine)
 [Maia-3](https://github.com/CSSLab/maia3) is a free engine from the University of Toronto, trained on Lichess games to play like humans at a chosen rating (600–2600). It is **not part of this project**: it's a separate download under its own licence (AGPL-3.0), and the bot works without it (the Maia option is then greyed out). It needs about 1 GB of disk space (mostly PyTorch). Install it once:
 
-1. Double-click **`SETUP_MAIA.bat`** in the project folder. It needs Python 3.10+ (`py -0` lists yours) and Git (or download the ZIP from the Maia-3 page and unzip it as `maia3-src` in the project folder first).
-2. It creates `maia3-env` (Maia's own Python, so your bot's setup isn't touched), installs Maia-3 from `maia3-src`, downloads the model and runs a quick test.
+1. Double-click **`tools\SETUP_MAIA.bat`**. It needs Python 3.10+ (`py -0` lists yours) and Git (or download the ZIP from the Maia-3 page and unzip it as `engines\maia3-src` first).
+2. It creates `engines\maia3-env` (Maia's own Python, so your bot's setup isn't touched), installs Maia-3 from `engines\maia3-src`, and downloads the model. (An earlier install in `maia3-env` in the project folder itself still works.)
 3. Restart the app: the Play page shows **Maia-3** with its rating, and Maia becomes selectable.
 
 `maia3-env` and `maia3-src` are listed in `.gitignore`, so they are never uploaded to GitHub. Settings: `MAIA_MODEL` (`23m` default; `5m` lighter, `79m` most human-like).
@@ -216,8 +216,18 @@ Whenever you play the wrong move in a book position (in a bot game, in the Openi
 ---
 
 ## 8. Report card
-
 Click **Report Card** in the top menu, or go to http://localhost:8000/report.
+
+A **Jump To** bar at the top stays in view while you scroll, with links to each section (At a Glance, My Lichess Games; Castle's Summary, By Opening, Weak Spots and Recent Games) and back to the top.
+
+**Your Openings at a Glance** (the dashboard at the top) answers "what should I work on?". It uses your Lichess games by default; the **Lichess Games / Vs Castle / Both** buttons switch the source.
+- **Tiles:** games, your overall score vs expected, accuracy by phase, and weak spots due.
+- **Strongest and Weakest** openings as White and as Black, ranked by **score vs expected** (what you scored minus what the rating gaps predicted), so beating weaker players doesn't flatter an opening. Only openings with 10+ games are ranked.
+- **Biggest Leaks:** the openings that cost you the most points (how far below expected, times how often you play them). For each: your accuracy per phase compared with your average, the book exit, and a short "where it goes wrong" (opening preparation, a weak phase, or just results). Buttons: **Drill It in Opening Trainer** (opens the trainer with that opening and colour picked), **Puzzles From It** (puzzles from that opening only), **See the Games**, and its due weak spots.
+- **Every Ranked Opening:** a bar chart of score vs expected (blue above, orange below). Hover a bar for the numbers; **Show All** lists every ranked opening.
+- **Trend:** your score vs expected by month. Hollow points are months with under 10 games.
+
+Click any **table heading** on the page to sort by that column (click again to reverse).
 
 - **Import My Lichess Games:** downloads your blitz, rapid and classical games against humans and analyses them. The first import of a few thousand games takes a while. The black window shows progress, and you can keep training meanwhile.
 - **Per opening**, for your real games (with a White/Black filter) and separately for your bot games, the report shows:
@@ -232,7 +242,7 @@ Click **Report Card** in the top menu, or go to http://localhost:8000/report.
 - **Bot games** show the score, book exit and accuracy (no mistake/blunder counts: Castle's own errors make them misleading; use Game Review for that).
 - **Stockfish / Maia:** bot games from both engines are shown together, each tagged with the engine Castle used. The **All Games / Stockfish / Maia** buttons filter them. Ratings and Performance are always shown per engine, because the two use different scales.
 - **Weak Spots:** your current weak spots.
-- **Recent Games:** your bot games. Click **View** to open a game on Lichess, or **Delete** to remove a game from your records.
+- **Recent Games:** your last 15 bot games (**Show All** lists every one). Click **View** to open a game on Lichess, or **Delete** to remove a game from your records.
 - **View All Imported Games** opens a separate table of your Lichess games.
 
 **Small samples:** with only a few games, Score vs Expected and Performance swing a lot from luck. Trust them after about 30 games in an opening.
@@ -245,7 +255,7 @@ When you train an opening, the app automatically downloads deeper moves for it f
 
 You can also deepen an opening by hand:
 ```
-DEEPEN.bat "Scotch Game: Scotch Gambit"
+tools\DEEPEN.bat "Scotch Game: Scotch Gambit"
 ```
 
 ---
@@ -276,10 +286,10 @@ Close the app, then in PowerShell (change the two paths if yours differ):
 ```powershell
 $new = "$HOME\Downloads\chess-training-bot-full.zip"; $dst = "C:\path\to\chess-training-bot"
 $t = "$env:TEMP\ctb"; Remove-Item $t -Recurse -Force -EA 0; Expand-Archive $new $t
-robocopy "$t\chess-training-bot\chess_trainer" "$dst\chess_trainer" /MIR
-robocopy "$t\chess-training-bot" $dst /E /XD chess_trainer
+foreach ($d in "chess_trainer","tests","tools","frontend","engines\stockfish") { robocopy "$t\chess-training-bot\$d" "$dst\$d" /MIR /XD node_modules }
+robocopy "$t\chess-training-bot" $dst /E /XD chess_trainer tests tools frontend engines
 ```
-The first line makes the program folder an exact copy (old files removed); the second copies everything else without deleting anything, so `.env`, `.venv`, `data` and `backups` are untouched.
+The first line makes the code folders exact copies (old files removed); the second copies the remaining top-level files without deleting anything, so `.env`, `.venv`, `data`, `backups` and Maia in `engines` are untouched.
 
 ### Advanced settings
 Add any of these to `.env` only if you want to change the default.
@@ -311,13 +321,13 @@ Add any of these to `.env` only if you want to change the default.
 | `PUZZLES` / `PUZZLE_VERIFY_TIME` | on / 0.8 | `off` = imports don't make puzzles; seconds of Stockfish per puzzle check |
 | `BACKUP` | on | `off` = no daily backup of the `data` folder |
 | `MAIA_MODEL` | 23m | Maia-3 model size: `5m`, `23m` or `79m` |
-| `MAIA_UCI_PATH` | Found automatically | Only if Maia-3 is installed somewhere other than `maia3-env` |
+| `MAIA_UCI_PATH` | Found automatically | Only if Maia-3 is installed somewhere other than `engines\maia3-env` |
 | `LICHESS_DB_SPEEDS` | blitz,rapid | Club moves: which game speeds |
 | `REVIEW_SWEEP_TIME` / `REVIEW_DEEP_TIME` | 0.08 / 0.8 | Game Review: Stockfish seconds per position / per key moment |
 | `GEMINI_MODEL` / `GEMINI_LITE_MODEL` | gemini-flash-latest / gemini-flash-lite-latest | AI coach models |
 | `COACH_LLM` | on | `off` = no AI coach even with a key |
 
-**Tidy an old `.env`:** run `.venv\Scripts\python.exe scripts\tidy_env.py` once. It keeps your values, removes settings that are just the default or no longer used, and saves your old file as `.env.bak`.
+**Tidy an old `.env`:** run `.venv\Scripts\python.exe tools\tidy_env.py` once. It keeps your values, removes settings that are just the default or no longer used, and saves your old file as `.env.bak`.
 
 ---
 
@@ -330,13 +340,13 @@ Add any of these to `.env` only if you want to change the default.
 | The challenge never arrives | Check that `LICHESS_USERNAME` is your normal account, and that the black window is still open. |
 | The bot doesn't move | Look for error lines in the black window. If Stockfish isn't found, set `STOCKFISH_PATH` in `.env`. |
 | Chat symbols show as boxes | Add `COACH_EMOJI="off"` to `.env`. |
-| AI coach always says unavailable | Run `.venv\Scripts\python.exe scripts\check_gemini.py`. It tests your key and each model and shows Google's exact answer. |
+| AI coach always says unavailable | Run `.venv\Scripts\python.exe tools\check_gemini.py`. It tests your key and each model and shows Google's exact answer. |
 | Prep Priorities is empty | Import your games on the Report page, then click **Add Move Data**. |
 
 ---
 
 ## Credits
 
-Built on the original chess-training-bot project (see `LICENSE`). Uses [Stockfish](https://stockfishchess.org) (GPL, in `stockfish/`), [python-chess](https://python-chess.readthedocs.io), [berserk](https://github.com/lichess-org/berserk) and the Lichess API. Chess pieces: the Cburnett set by Colin M.L. Burnett (see `chess_trainer/web/static/pieces/README.txt`).
+Built on the original chess-training-bot project (see `LICENSE`). Uses [Stockfish](https://stockfishchess.org) (GPL, in `engines/stockfish/`), [python-chess](https://python-chess.readthedocs.io), [berserk](https://github.com/lichess-org/berserk) and the Lichess API. Chess pieces: the Cburnett set by Colin M.L. Burnett (see `chess_trainer/web/static/pieces/README.txt`).
 
 For developers and AI assistants, see **CLAUDE.md** for how the code is organised.
