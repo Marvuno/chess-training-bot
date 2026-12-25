@@ -61,7 +61,8 @@ def _maia_start_rating() -> int:
     try:
         from collections import Counter
         from chess_trainer.review import lichess_import as li
-        games = [g for g in li.load_store().get("games", {}).values() if g.get("my_rating")]
+        games = [g for g in li.load_store().get("games", {}).values()
+                 if g.get("my_rating") and li.site_of(g) == "lichess"]  # Maia uses the Lichess scale
         if games:
             perf = Counter(g.get("speed") for g in games).most_common(1)[0][0]
             latest = max((g for g in games if g.get("speed") == perf), key=lambda g: g.get("created") or 0)

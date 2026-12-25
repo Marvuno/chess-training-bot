@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/static/favicon.ico">
+  <title>{{ d.profile.name }} - Games - {{ bot_name }}</title>
+  {% include "_style.html" %}
+  <style>
+    table.rc { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+    table.rc th { text-align: left; font-weight: 500; color: var(--color-neutral-500); font-size: 13px;
+                  padding: 8px 10px; border-bottom: 1px solid var(--color-divider); white-space: nowrap; }
+    table.rc td { padding: 9px 10px; border-bottom: 1px solid var(--color-divider); vertical-align: top; }
+    table.rc td.cmp, table.rc th.cmp { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+    .muted { color: var(--color-neutral-500); }
+    .pill { display: inline-block; font-size: 13px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+    a { color: var(--color-accent-300); }
+    .shell { max-width: 1440px; }
+    .tbl-wrap { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <div class="shell dash">
+    {% include "_nav.html" %}
+    <header class="masthead">
+      <div>
+        <div class="masthead-title">{{ d.profile.name }}'s Games</div>
+        <div class="masthead-sub">
+          {% if d.line %}After {{ d.line }}{% elif d.family %}{{ d.family }}{% else %}All Games{% endif %}
+          {% if d.color %} &middot; They Play {{ d.color|title }}{% endif %}
+        </div>
+      </div>
+      <div class="masthead-meta"><span class="stat"><a href="/competitors/{{ pid }}">&larr; Back to {{ d.profile.name }}</a></span></div>
+    </header>
+    <section class="panel">
+      <p style="font-size:15px;margin:0 0 12px">{{ d.games|length }} Games &middot; {{ d.wdl[0] }} W / {{ d.wdl[1] }} D / {{ d.wdl[2] }} L for Them
+        {% if d.pp is not none %}&middot; Score vs Expected: <b class="{{ 'is-pos' if d.pp >= 0 else 'is-neg' }}">{{ '%+.0f' % d.pp }}%</b>{% endif %}</p>
+      {% if not d.games %}
+        <p class="empty-note">No Games Match.</p>
+      {% else %}
+      <div class="tbl-wrap"><table class="rc">
+        <thead><tr><th>Date</th><th>Site</th><th>Speed</th><th>They Play</th><th>Opponent</th><th class="cmp">Ratings</th><th>Result for Them</th><th>Opening</th><th class="cmp">Moves</th><th></th></tr></thead>
+        <tbody>{% for g in d.games %}
+          <tr><td class="muted">{{ g.created|date_ms }}</td>
+            <td><span class="pill pill-site pill-{{ g.site }}">{{ 'Chess.com' if g.site == 'chesscom' else 'Lichess' }}</span></td>
+            <td>{{ (g.speed or '')|title }}</td><td>{{ g.color|title }}</td><td>{{ g.opponent }}</td>
+            <td class="cmp">{{ g.rating or '—' }} <span class="muted">vs</span> {{ g.opp_rating or '—' }}</td>
+            <td><b class="{{ 'is-pos' if g.score == 1 else ('is-neg' if g.score == 0 else '') }}">{{ {1: 'Win', 0.5: 'Draw', 0: 'Loss'}.get(g.score, '—') }}</b></td>
+            <td>{{ g.opening }}</td><td class="cmp">{{ (g.plies + 1) // 2 }}</td>
+            <td style="white-space:nowrap"><a href="{{ g.url }}" target="_blank" rel="noopener">Open on {{ 'Chess.com' if g.site == 'chesscom' else 'Lichess' }}</a></td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+      {% endif %}
+    </section>
+  </div>
+{% include "_sortable.html" %}
+</body>
+</html>

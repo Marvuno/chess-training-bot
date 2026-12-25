@@ -313,7 +313,7 @@ export default function ReviewBody({ initial }) {
             <h2 className="panel-title">{rv.opening || "Game"}</h2>
             <span className="panel-note">
               {rv.opponent ? `Vs ${rv.opponent}${rv.engine ? ` (${rv.engine})` : ""}` : ""}{result ? ` · ${result}` : ""}{" · "}
-              <a href={rv.url} target="_blank" rel="noopener">Open on Lichess</a>
+              <a href={rv.url} target="_blank" rel="noopener">Open on {rv.source === "chesscom" ? "Chess.com" : "Lichess"}</a>
             </span>
           </div>
           {rv.partial && (

@@ -23,8 +23,8 @@
     <section class="panel">
       <form method="get" action="/review" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
         <input class="input" name="q" value="{{ q }}" placeholder="Search by Opening or Opponent" style="flex:1 1 280px">
-        <div class="sides" style="max-width:360px;flex:1 1 320px;grid-template-columns:repeat(3,1fr)">
-          {% for v, l in [("", "All Games"), ("lichess", "Lichess"), ("bot", "Vs " ~ bot_name)] %}
+        <div class="sides" style="max-width:480px;flex:1 1 420px;grid-template-columns:repeat(4,1fr)">
+          {% for v, l in [("", "All Games"), ("lichess", "Lichess"), ("chesscom", "Chess.com"), ("bot", "Vs " ~ bot_name)] %}
             <a class="side-opt {{ 'is-on' if source == v }}" style="text-decoration:none;text-align:center"
                href="/review?source={{ v }}{{ '&q=' ~ q|urlencode if q }}">{{ l }}</a>
           {% endfor %}
@@ -32,15 +32,16 @@
         <button class="btn" type="submit">Search</button>
       </form>
       {% if not games %}
-        <p class="empty-note">No Games Yet. Play {{ bot_name }} or Import Your Lichess Games on the Report Card.</p>
+        <p class="empty-note">No Games Yet. Play {{ bot_name }} or Import Your Lichess or Chess.com Games on the Report Card.</p>
       {% else %}
       <div class="tbl-wrap">
         <table class="rc">
-          <thead><tr><th>Date</th><th>Opponent</th><th>You</th><th>Result</th><th>Opening</th><th></th></tr></thead>
+          <thead><tr><th>Date</th><th>Source</th><th>Opponent</th><th>You</th><th>Result</th><th>Opening</th><th></th></tr></thead>
           <tbody>
           {% for g in games %}
             <tr>
               <td class="muted" style="white-space:nowrap">{{ g.date }}</td>
+              <td><span class="pill pill-site pill-{{ 'castle' if g.source == 'bot' else g.source }}">{{ {'bot': 'Vs ' ~ bot_name, 'chesscom': 'Chess.com'}.get(g.source, 'Lichess') }}</span></td>
               <td>{{ g.opponent }}{% if g.opp_rating %} <span class="muted">({{ g.opp_rating }})</span>{% endif %}</td>
               <td>{{ (g.color or '')|title }}</td>
               <td>{% if g.score == 1 %}Win{% elif g.score == 0 %}Loss{% elif g.score is not none %}Draw{% endif %}</td>

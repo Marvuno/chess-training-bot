@@ -1,0 +1,32 @@
+<script>
+/* Click a column heading to sort the table (click again to reverse). */
+(function () {
+  function key(td) {
+    if (!td) return "";
+    var t = (td.getAttribute("data-sort") || td.textContent).trim();
+    var m = t.replace(/[,%+\u2212]/g, function (c) { return c === "\u2212" ? "-" : ""; }).match(/^-?\d+(\.\d+)?/);
+    return m ? parseFloat(m[0]) : t.toLowerCase();
+  }
+  document.querySelectorAll("table.rc").forEach(function (tbl) {
+    var ths = tbl.querySelectorAll("thead th");
+    ths.forEach(function (th, i) {
+      if (!th.textContent.trim()) return;
+      th.classList.add("sortable"); th.title = "Sort by " + th.textContent.trim();
+      th.addEventListener("click", function () {
+        var body = tbl.tBodies[0]; if (!body) return;
+        var asc = th.getAttribute("data-dir") !== "asc";
+        ths.forEach(function (h) { h.removeAttribute("data-dir"); });
+        th.setAttribute("data-dir", asc ? "asc" : "desc");
+        var rows = Array.prototype.slice.call(body.rows).filter(function (r) { return r.cells.length === ths.length; });
+        rows.sort(function (a, b) {
+          var x = key(a.cells[i]), y = key(b.cells[i]);
+          if (x === "\u2014" || x === "") return 1; if (y === "\u2014" || y === "") return -1;
+          if (typeof x === "number" && typeof y === "number") return asc ? x - y : y - x;
+          return asc ? String(x).localeCompare(String(y)) : String(y).localeCompare(String(x));
+        });
+        rows.forEach(function (r) { body.appendChild(r); });
+      });
+    });
+  });
+})();
+</script>

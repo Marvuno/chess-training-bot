@@ -33,6 +33,8 @@
     .tbl-wrap { overflow-x: auto; }
     table.rc td.muted:first-child { white-space: nowrap; }
     .small-sample td { opacity: .45; }
+    #online-openings tr.small-sample { display: none; }
+    #online-openings.show-all tr.small-sample { display: table-row; }
     table.rc td:first-child a { white-space: nowrap; }
     .imp-status { font-size: 14.5px; color: var(--color-neutral-300); margin: 4px 0 12px; }
     .imp-status.bad { color: #f1a3a9; }
@@ -61,7 +63,7 @@
     <nav class="toc" aria-label="Report Card Sections">
       <span class="toc-label">Jump To</span>
       <a href="#dashboard">At a Glance</a>
-      <a href="#lichess-games">My Lichess Games</a>
+      <a href="#lichess-games">My Online Games</a>
       <span class="toc-group">{{ bot_name }}:</span>
       <a href="#bot-games">Summary</a>
       {% if r.total_games %}
@@ -76,62 +78,85 @@
     {% include "_dashboard.html" %}
 
     <section class="panel anchor" id="lichess-games" style="margin-bottom:20px">
-      <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center">
-        <h2 class="panel-title">My Lichess Games (vs Humans)</h2>
-        <form method="post" action="/import" style="margin:0">
-          <button class="btn btn-primary" type="submit" {% if mg.state.running %}disabled{% endif %}>
-            {% if mg.count %}Import New Games{% else %}Import My Lichess Games{% endif %}</button>
-        </form>
+      <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+        <h2 class="panel-title">My Online Games (vs Humans)</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <form method="post" action="/import?site=lichess" style="margin:0">
+            <button class="btn btn-primary" type="submit" {% if mg.state.running %}disabled{% endif %}>
+              Import {{ 'New ' if mg.site_counts.lichess }}Lichess Games</button>
+          </form>
+          <form method="post" action="/import?site=chesscom" style="margin:0">
+            <button class="btn btn-primary" type="submit" {% if mg.state.running or not chesscom_user %}disabled title="Set CHESSCOM_USERNAME in .env First"{% endif %}>
+              Import {{ 'New ' if mg.site_counts.chesscom }}Chess.com Games</button>
+          </form>
+        </div>
       </div>
       {% if mg.state.running %}
         <p class="imp-status">{{ mg.state.stage }}&hellip; {{ mg.state.done }}{% if mg.state.total %} / {{ mg.state.total }}{% endif %} Games (Auto-Refreshing)</p>
       {% elif mg.state.message %}
         <p class="imp-status {{ '' if mg.state.ok else 'bad' }}">{{ mg.state.message }}</p>
       {% endif %}
-      {% if mg.count %}
-        <div class="sides" style="max-width:300px;margin:0 0 12px">
-          {% for v, l in [('', 'All'), ('white', 'White'), ('black', 'Black')] %}
-            <a class="side-opt {{ 'is-on' if mg_side == v }}" href="/report{{ '?side=' ~ v if v }}" style="text-decoration:none;text-align:center">{{ l }}</a>
-          {% endfor %}
+      {% if mg.total_all %}
+        <div style="display:flex;gap:16px;flex-wrap:wrap;margin:0 0 12px">
+          <div class="sides" style="width:340px;grid-template-columns:repeat(3,1fr)">
+            {% for v, l in [('', 'Both Sites'), ('lichess', 'Lichess'), ('chesscom', 'Chess.com')] %}
+              <a class="side-opt {{ 'is-on' if mg.site == v }}" href="/report?{{ 'site=' ~ v ~ '&' if v }}{{ 'side=' ~ mg_side if mg_side }}#lichess-games" style="text-decoration:none;text-align:center">{{ l }}</a>
+            {% endfor %}
+          </div>
+          <div class="sides" style="width:300px">
+            {% for v, l in [('', 'All'), ('white', 'White'), ('black', 'Black')] %}
+              <a class="side-opt {{ 'is-on' if mg_side == v }}" href="/report?{{ 'site=' ~ mg.site ~ '&' if mg.site }}{{ 'side=' ~ v if v }}#lichess-games" style="text-decoration:none;text-align:center">{{ l }}</a>
+            {% endfor %}
+          </div>
         </div>
-        <p style="font-size:14px;margin:0 0 6px">Overall Performance Rating: <b>{{ mg.perf or '—' }}</b>
-          {% if mg.my_avg %}<span class="muted">(Your Average Rating in These Games: {{ mg.my_avg }})</span>{% endif %}</p>
-        <p class="muted" style="font-size:12px;margin:0 0 10px">{{ mg.count }} Games &middot; {{ mg.lichess_analysed }} Analysed by Lichess, {{ mg.count - mg.lichess_analysed }} by Your Stockfish &middot;
-          Faded Rows Have Fewer Than {{ mg.min_games }} Games</p>
-        <div class="tbl-wrap"><table class="rc">
+        {% for s, p in mg.perf_by_site.items() %}
+          <p style="font-size:14px;margin:0 0 4px"><span class="pill pill-site pill-{{ s }}">{{ 'Chess.com' if s == 'chesscom' else 'Lichess' }}</span>
+            Performance Rating: <b>{{ p.perf or '—' }}</b>
+            <span class="muted">({{ p.games }} Games; Your Average {{ 'Chess.com' if s == 'chesscom' else 'Lichess' }} Rating in Them: {{ p.my_avg or '—' }})</span></p>
+        {% endfor %}
+        <p class="muted" style="font-size:12px;margin:6px 0 10px">{{ mg.count }} Games &middot; {{ mg.lichess_analysed }} Analysed by Lichess, {{ mg.stockfish_analysed }} by Your Stockfish &middot;
+          Lichess and Chess.com Ratings Are Different Scales, So Performance Is Shown Per Site.</p>
+        {% set mg_rows = mg.rows|selectattr("color", "in", [mg_side] if mg_side else ["white", "black"])|list %}
+        {% set hidden = mg_rows|selectattr("small")|list|length %}
+        <div class="tbl-wrap"><table class="rc" id="online-openings">
           <thead><tr>
             <th>Opening</th><th>Side</th><th class="num">Games</th><th class="num">W / D / L</th>
-            <th class="cmp">Performance</th><th class="cmp">Score vs Expected</th>
+            <th class="cmp">Performance (Lichess)</th><th class="cmp">Performance (Chess.com)</th><th class="cmp">Score vs Expected</th>
             <th class="cmp">Book Exit: Move &middot; By You &middot; Eval</th>
-            <th class="cmp">Mistakes + Blunders / Game</th>
             <th class="cmp">Accuracy %</th>
           </tr></thead>
           <tbody>
-          {% for o in mg.rows if not mg_side or o.color == mg_side %}
+          {% for o in mg_rows %}
             <tr class="{{ 'small-sample' if o.small }}">
-              <td><a href="/report/games?opening={{ o.family|urlencode }}&side={{ o.color }}">{{ o.family }}</a></td><td>{{ o.color|title }}</td><td class="num">{{ o.games }}</td>
+              <td><a href="/report/games?opening={{ o.family|urlencode }}&side={{ o.color }}{{ '&site=' ~ mg.site if mg.site }}">{{ o.family }}</a></td><td>{{ o.color|title }}</td><td class="num">{{ o.games }}</td>
               <td class="num">{{ o.w }} / {{ o.d }} / {{ o.l }}</td>
-              <td class="cmp"><b>{{ o.perf or '—' }}</b></td>
+              {% for s in ("lichess", "chesscom") %}{% set ps = o.perf_site.get(s) %}
+              <td class="cmp" data-sort="{{ ps.perf if ps and ps.perf else '' }}">{% if ps %}<b>{{ ps.perf or '—' }}</b> <span class="muted">({{ ps.games }})</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+              {% endfor %}
               <td class="cmp">{% if o.score_pct is not none %}{% set pp = o.score_pct - o.expected_pct %}{{ o.score_pct }}% <span class="muted">vs {{ o.expected_pct }}%</span>
                   <b style="color:{{ '#9fe3b8' if pp >= 0 else '#f1a3a9' }}" title="{{ '%+.1f' % o.score_diff }} Game Points vs Expected Over {{ o.games }} Games">{{ '%+d' % pp }}%</b>{% else %}<span class="muted">—</span>{% endif %}</td>
               <td class="cmp">{% if o.exit_move %}{{ o.exit_move }} <span class="muted">&middot;</span> {{ o.exit_by_you if o.exit_by_you is not none else '—' }}{% if o.exit_by_you is not none %}%{% endif %} <span class="muted">&middot;</span> {{ pawns(o.exit_eval) }}{% else %}<span class="muted">—</span>{% endif %}</td>
-              <td class="cmp">{{ err4(o.err) }}</td>
               <td class="cmp">{{ acc4(o.acc) }}</td>
             </tr>
           {% endfor %}
           </tbody>
         </table></div>
+        {% if hidden %}
+          <button type="button" class="btn btn-ghost" id="online-more" style="margin-top:10px"
+                  data-more="View More ({{ hidden }} Openings With Fewer Than {{ mg.min_games }} Games)" data-less="Show Less">
+            View More ({{ hidden }} Openings With Fewer Than {{ mg.min_games }} Games)</button>
+        {% endif %}
         <p class="muted" style="font-size:12px;margin-top:10px">
-          <b>Performance</b> = The Rating You Played At: Average Opponent Rating Plus the Difference Your Score Implies (Elo Formula).
+          <b>Performance</b> = The Rating You Played At on That Site: Average Opponent Rating Plus the Difference Your Score Implies (Elo Formula); the Number in Brackets Is the Games Behind It.
           <b>Score vs Expected</b> = Your Score Compared With What the Rating Gaps Predict (Elo Formula); the Bold Number Is How Many Percentage Points You Score Above (+) or Below (&minus;) That (Hover It for the Total in Game Points).
           <b>Book Exit</b> = Average Move Where the Game Left the Opening Book, How Often You Were the One to Leave (Rather Than Your Opponent), and the Eval Right After.
-          <b>Mistakes + Blunders</b> = Average Per Game. <b>Accuracy %</b> = Lichess Method, Whole Game.</p>
+          <b>Accuracy %</b> = Lichess Method, Whole Game.</p>
 
         <div style="margin-top:16px">
-          <a class="btn btn-ghost" href="/report/games{{ '?side=' ~ mg_side if mg_side }}" style="text-decoration:none">View All Imported Games ({{ mg.count }}) &rarr;</a>
+          <a class="btn btn-ghost" href="/report/games?side={{ mg_side }}&site={{ mg.site }}" style="text-decoration:none">View All Imported Games ({{ mg.count }}) &rarr;</a>
         </div>
       {% elif not mg.state.running %}
-        <p class="muted">Not Imported Yet. Click the Button to Download Your Games and Analyse Them (Uses LICHESS_USERNAME From .env).</p>
+        <p class="muted">Not Imported Yet. Click a Button to Download Your Games and Analyse Them (Uses LICHESS_USERNAME / CHESSCOM_USERNAME From .env).</p>
       {% endif %}
     </section>
 
@@ -245,6 +270,7 @@
               <td class="cmp">{{ acc4(g.accuracy) }}</td>
               <td class="muted">
                 {% if g.tournament %}<a class="pill pill-brass" href="/championship/{{ g.tournament.id }}">Championship #{{ g.tournament.id }}, Game {{ g.tournament.number }}{% set rec = tournament_record(g.id) %}{% if rec %} ({{ rec }}){% endif %}{% set fo = championship_opening(g.tournament.id) %}{% if fo %} &middot; {{ fo }}{% endif %}</a>{% endif %}
+                {% if g.rehearsal %}<a class="pill" href="/competitors/{{ g.rehearsal.id }}">Rehearsal: {{ g.rehearsal.name }}</a>{% endif %}
                 {% if g.drill %}<span class="pill">Drill</span>{% endif %}
                 {% if g.sideline %}<span class="pill">Sideline {{ g.sideline }}</span>{% endif %}
               </td>
@@ -260,35 +286,14 @@
     </div>
     {% endif %}
   </div>
+{% include "_sortable.html" %}
 <script>
-/* Click a column heading to sort the table (click again to reverse). */
 (function () {
-  function key(td) {
-    if (!td) return "";
-    var t = (td.getAttribute("data-sort") || td.textContent).trim();
-    var m = t.replace(/[,%+\u2212]/g, function (c) { return c === "\u2212" ? "-" : ""; }).match(/^-?\d+(\.\d+)?/);
-    return m ? parseFloat(m[0]) : t.toLowerCase();
-  }
-  document.querySelectorAll("table.rc").forEach(function (tbl) {
-    var ths = tbl.querySelectorAll("thead th");
-    ths.forEach(function (th, i) {
-      if (!th.textContent.trim()) return;
-      th.classList.add("sortable"); th.title = "Sort by " + th.textContent.trim();
-      th.addEventListener("click", function () {
-        var body = tbl.tBodies[0]; if (!body) return;
-        var asc = th.getAttribute("data-dir") !== "asc";
-        ths.forEach(function (h) { h.removeAttribute("data-dir"); });
-        th.setAttribute("data-dir", asc ? "asc" : "desc");
-        var rows = Array.prototype.slice.call(body.rows).filter(function (r) { return r.cells.length === ths.length; });
-        rows.sort(function (a, b) {
-          var x = key(a.cells[i]), y = key(b.cells[i]);
-          if (x === "\u2014" || x === "") return 1; if (y === "\u2014" || y === "") return -1;
-          if (typeof x === "number" && typeof y === "number") return asc ? x - y : y - x;
-          return asc ? String(x).localeCompare(String(y)) : String(y).localeCompare(String(x));
-        });
-        rows.forEach(function (r) { body.appendChild(r); });
-      });
-    });
+  var b = document.getElementById("online-more"), t = document.getElementById("online-openings");
+  if (!b || !t) return;
+  b.addEventListener("click", function () {
+    var on = t.classList.toggle("show-all");
+    b.textContent = on ? b.dataset.less : b.dataset.more;
   });
 })();
 </script>

@@ -11,6 +11,7 @@ A personal opening-repertoire trainer. It runs locally on Windows: a Flask web a
 - Once out of book, the bot plays Stockfish at a self-calibrating strength.
 - A rule-based chat coach comments on mistakes in the Lichess game chat.
 - Results feed a report card, weak-spot tracking, and an in-browser Opening Trainer.
+- Your Lichess and Chess.com games are imported and analysed; Competitor Analysis scouts other players' public games and lets Castle rehearse their openings.
 
 The tool is single-user. The bot only accepts challenges from `LICHESS_USERNAME`.
 
@@ -77,7 +78,9 @@ chess_trainer/
     opening_index.py        Top 100 specific lines for Browse, and search by words or moves
   review/                   Analysing your games
     analysis_stats.py       Lichess-style accuracy, win%, judgments, phases, Elo expected/performance
-    lichess_import.py       Imports your own Lichess games (vs humans) into data/my_games.json
+    lichess_import.py       Imports your own Lichess games (vs humans) into data/my_games.json; shared analysis, report, import job
+    chesscom_import.py      Imports your Chess.com games into the same store (converted to Lichess-export shape)
+    scout.py                Competitor Analysis: profiles of linked accounts, quick/deep scouting, report, rehearsal moves
     dashboard.py            Report Card "At a Glance": strongest/weakest, biggest leaks, monthly trend
     game_review.py          Game Review: key moments via Stockfish (data/game_reviews.json)
     llm_coach.py            Gemini coach: rewrites Game Review facts into coaching text, answers "Ask the Coach"
@@ -111,21 +114,26 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 | `GET /api/openings/search?q=` | Search by words in any order, or by moves |
 | `GET /drill` | **Opening Trainer** page. `?line=<opening>&side=white\|black` preselects (exact name, else the first `<line>:` variation, else added to the list) |
 | `POST /api/drill/start`, `/api/drill/move`, `/api/drill/hint`; `GET /api/drill/prep` | Opening Trainer session API and Prep Priorities |
-| `GET /report` | **Opening report card.** Covers your Lichess games vs humans (White/Black filter via `mg_side`) and your games vs the bot, plus weak spots and recent bot games. |
-| `GET /report/games` | Imported Lichess games table (filters, 100 per page) |
+| `GET /report` | **Opening report card.** Dashboard (`?dash=`), your Lichess + Chess.com games vs humans (`?site=` lichess\|chesscom, `?side=` white\|black), your games vs the bot (`?engine=`), weak spots, recent bot games (`?recent=all`). |
+| `GET /report/games` | Imported games table, both sites (filters `opening`, `side`, `result`, `site`; 100 per page) |
 | `POST /report/delete-bot-game` | Delete a bot game record (imported games cannot be deleted) |
 | `GET /puzzles` | Puzzles page (`PuzzleBody.jsx`): stats, filters, backfill job, board |
 | `GET /api/puzzles/next` | Next puzzle without its answer (`?phase=&source=lichess\|castle&tt=0\|1&opening=<family>&skip=id`) + summary |
 | `POST /api/puzzles/answer` | `{id, move, first}` or `{id, give_up}` → correct / not; when done, the answer, line, game move and `fen_after` |
 | `POST /api/puzzles/retire` / `/api/puzzles/backfill` / `GET /api/puzzles/status` | Hide a bad puzzle / start the backfill (`{months}`) / job progress |
-| `GET /review` | Game Review list: bot games and imported Lichess games, with search and source filter |
+| `GET /review` | Game Review list: bot games and imported Lichess / Chess.com games, with search and source filter (`bot`, `lichess`, `chesscom`) |
 | `GET /review/<id>` | Game Review page for one game (React `ReviewBody.jsx`) |
 | `GET/POST /api/review/<id>` | GET: status or saved review. POST (`{force}`): start the analysis in a background thread |
 | `POST /api/review/<id>/coach` | Re-run only the LLM coach for a saved review |
 | `POST /api/review/<id>/ask` | `{ply, question}`: Stockfish checks the moves named in the question, then the LLM answers (engine facts only without a key) |
 | `GET /championship` (also `/grand-duel`, `/tournament`) | Championship page: start (style choice), scoreboard, games, Trophy Cabinet, History |
 | `POST /championship/start` / `/championship/next` / `/championship/abandon` | Start (`style`, `fixed_line` JSON), send the next game's challenge, abandon |
-| `POST /import` | Start importing the user's Lichess games in the background |
+| `GET/POST /competitors` | Competitor Analysis list + New Player form (`name`, repeated `site`/`username`, `speeds`); a missing account re-renders with the error |
+| `GET /api/competitors/check?site=&username=` | Live account check (`exists` true / false / null = couldn't check, `status`, `note`) |
+| `GET /competitors/<pid>` | Player page (`competitor.html`); `?note=`, `?error=` |
+| `GET /competitors/<pid>/games?color=&moves=uci,uci&family=` | Their games behind a plan (move prefix from the start) or opening (`scout.games_for`), with links to each game on its site (`competitor_games.html`) |
+| `POST /competitors/<pid>/scout` (`mode` quick\|deep), `/account` (add; `remove=1` unlinks), `/settings` (`name`, `speeds`, `delete=1`), `/rehearse` (`color`) | Player actions |
+| `POST /import?site=lichess\|chesscom` | Start importing the user's games from that site in the background (one import at a time) |
 
 ## Core behaviour
 
@@ -200,7 +208,8 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 - Aggressive style with Maia: `tournament_styles.aggressive_maia_move` = most forcing of Maia's top 5 human moves that Stockfish rates within `AGGRESSIVE_MARGIN` of the best of them.
 - Game Review shows the engine for bot games: list label "<name> (Stockfish|Maia)", review header "Vs <name> (<engine>)" (`game_review._engine_label`; old saved reviews look it up in training_log on load).
 - The Report Card has a sticky **Jump To** bar (`nav.toc`) linking to section ids `lichess-games`, `bot-games`, `bot-openings`, `weak-spots`, `recent-games` (`.anchor` adds scroll margin). Keep the ids if sections are renamed.
-- The Report Card's bot-games tables have no Mistakes + Blunders columns (user's choice); the Lichess-games tables keep them.
+- The Report Card's tables have no Mistakes + Blunders columns (user's choice), bot games and online games alike.
+- Online-games opening table (`#online-openings`): columns Performance (Lichess) and Performance (Chess.com) from `row.perf_site[site] = {perf, games}`, shown as "perf (games)". Rows with `small` (fewer than `min_games`) are hidden by CSS until **View More** (`#online-more`) adds `.show-all`. Same pattern on the competitor page (`#scout-openings`, rows under 8 games, `.view-more[data-table]`).
 - Records: training_log games carry `engine` ("stockfish" default for old games, `training_log.engine_of`). The Report Card combines both with an engine pill and an All / Stockfish / Maia filter (`?engine=`); performance and average ratings are per engine only (mixed-engine opening rows show "—").
 
 ### Castle's rating updates (`bot/strength.py`)
@@ -294,7 +303,7 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 - A spot is **mastered** after `WEAK_SPOT_MASTERED` (3) correct visits in a row. Mastered spots are no longer counted.
 
 ### Report card (`web/templates/report.html`)
-- **At a Glance** (`_dashboard.html`, data from `review/dashboard.py`, `?dash=lichess|castle|all`, default lichess). An opening = family (before ":") × your colour. Ranked only with `MIN_GAMES` (10) games that have `expected`; ranking by `pp` = 100 × (score − expected) / n. Strongest/weakest: top 3 per colour with pp > 0 / < 0. Leaks: 5 with the most negative `points` (= score − expected summed). Each leak gets `phase_gap` (phase accuracy − your overall) and `diagnosis`: `opening_prep` (you leave the book first ≥ 60% and exit eval ≤ −0.3), else the worst phase if ≤ −3, else `results`. `due_spots` = weak spots of that family/side with streak < MASTERED_STREAK. `trend` = monthly pp, last 12 months.
+- **At a Glance** (`_dashboard.html`, data from `review/dashboard.py`, `?dash=online|lichess|chesscom|castle|all`, default online). An opening = family (before ":") × your colour. Ranked only with `MIN_GAMES` (10) games that have `expected`; ranking by `pp` = 100 × (score − expected) / n. Strongest/weakest: top 3 per colour with pp > 0 / < 0. Leaks: 5 with the most negative `points` (= score − expected summed). Each leak gets `phase_gap` (phase accuracy − your overall) and `diagnosis`: `opening_prep` (you leave the book first ≥ 60% and exit eval ≤ −0.3), else the worst phase if ≤ −3, else `results`. `due_spots` = weak spots of that family/side with streak < MASTERED_STREAK. `trend` = monthly pp, last 12 months.
 - Charts are inline SVG built in Jinja (no chart library): diverging bars (`diverging` macro; labels truncated at 26 chars, full name in the `<title>` tooltip), leak bars, phase-gap bars, a monthly line (hollow dots = under 10 games, clamped at ±40 with the real value in the tooltip). Colours `--pos #5aa0d8` / `--neg #d0743a`, validated colour-blind safe on the dark surface; text stays in text colours. `from_json` Jinja filter is registered in `ui.py` for the macro data.
 - Leak buttons: `/drill?line=&side=`, `/puzzles?opening=` (`PuzzleBody` reads `initial.opening`, shows a "Show All Openings" reset), `/report/games?opening=&side=` (Lichess only).
 - All `table.rc` tables sort on header click (small script at the end of `report.html`; numbers parsed from the cell start, "—" sorts last).
@@ -307,7 +316,6 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
   | Performance | Elo performance rating, shown as your number only |
   | Score vs Expected | Percentage points above or below what the Elo formula predicts from the rating gaps |
   | Book Exit | Move, who left the book, and the eval right after |
-  | Mistakes + Blunders / Game | Average per game |
   | Accuracy % | Lichess method, whole game |
 
   An overall performance rating is shown above the table. Rows with few games are faded, and the small-sample caveat applies.
@@ -335,6 +343,26 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 - Lichess evals and accuracy are used where available. Otherwise games are analysed locally with `IMPORT_WORKERS` parallel Stockfish engines at `IMPORT_ANALYSIS_TIME` per position.
 - Results are stored in `my_games.json`, including the first 30 moves for Prep Priorities.
 - Clocks are downloaded too (`clocks=true`), for the puzzles' time-trouble tag. Each new game's mistakes go to `puzzles.add_from_game` inside the same worker (`PUZZLES=on`), reusing its engine.
+- **Sites:** every record has `site` (`lichess` / `chesscom`; missing = lichess, use `site_of(g)`). `start(site)` runs one import at a time (both write `my_games.json`), sharing `STATE` (`STATE["site"]`). `build_report(min_games, site)`: rows with games from both sites get `perf=None, mixed=True`; `perf_by_site` gives performance and average rating per site; `site_counts`, `total_all`. `list_games(..., site)`.
+- Lichess-only users of the store: the puzzle backfill (re-downloads from Lichess) and Maia's starting rating (`strength._maia_start_rating`, Lichess scale) filter to `site == "lichess"`.
+
+### Importing Chess.com games (`chesscom_import.py`)
+- Public API, no key: `/pub/player/{user}/games/archives`, then each month, **serially** (parallel requests get 429; `_get` retries 429 with back-off). User-Agent names the app. `store["cc_months_complete"]` = months where every wanted game is imported, excluded or in `store["cc_skipped"]` (id -> reason); only those are skipped next time (the newest month is always re-fetched). The old `cc_months_done` (marked before analysis, so an interrupted run lost games) is ignored and removed. `run_import()` returns a breakdown (downloaded, in your speeds, new, left out by speed / unrated / variant, unreadable) shown as the import message.
+- Keeps `rules == "chess"`, rated, speeds from `IMPORT_PERF` (`_wanted_speeds`: classical maps to rapid; daily only if `daily`/`correspondence` listed). `_speed` uses `time_class`, else the time control.
+- `to_raw` converts a game to Lichess-export shape (id `cc<game id>`, SAN `moves`, `players.*.user.id/name`, `rating`, `winner` from `result` (`win`; draws: agreed, repetition, stalemate, insufficient, 50move, timevsinsufficient; anything else skipped), `clocks` in centiseconds from `[%clk]`, `clock.initial/increment`, `createdAt` from PGN UTCDate/UTCTime). Opening = deepest `opening_name` in the book trie along the moves (Lichess names), else from Chess.com's ECO URL slug.
+- Then `lichess_import.analyse_game` (no Lichess analysis, so local Stockfish). The record adds `site`, Chess.com `url`, full `all_moves`, `clocks`, `clock_initial/increment`, `site_accuracy` (Chess.com's own number, if any). Puzzles get `source: "chesscom"` and the Chess.com URL (`_meta`).
+- Game Review: Chess.com games can't be re-fetched by id, so `review_game` uses the stored `all_moves` and clocks (`_local_record` `full`).
+- Puzzles source filter: `lichess` (not bot / chesscom), `chesscom`, `castle`. Dashboard sources: `online` (default, both sites), `lichess`, `chesscom`, `castle`, `all`; `by_src` counts. Site pills: `.pill-site.pill-lichess|pill-chesscom|pill-castle`.
+
+### Competitor Analysis (`review/scout.py`, `competitors.html`, `competitor.html`)
+- Data: `data/scouting.json` = `{"profiles": {pid: {id, name, accounts: [check results], speeds, created, updated, mode, games: {"site:id": record}}}, "pending": {challenge id: pid}}`. Never mixed with `my_games.json`.
+- `check_account(site, user)`: Lichess `/api/user/{u}` (404 = missing; `disabled` = closed; `tosViolation`), Chess.com `/pub/player/{u}` (404/410 = missing; `status` closed / closed:fair_play_violations). `exists` None = couldn't check (allowed). `create()` refuses the whole profile if any account is missing; `add_account` likewise.
+- `run(pid, mode)` in one background job (`STATE`, one at a time). Both modes read ALL games in the chosen speeds (optional caps `SCOUT_QUICK_GAMES`, `SCOUT_DEEP_MAX`, `SCOUT_DEEP_MONTHS`, default 0 = none). Quick: no engine (Lichess evals used when present). Deep: local Stockfish (`li._local_evals`, `IMPORT_WORKERS`, `IMPORT_ANALYSIS_TIME`). Lichess via `lichess_import.download` (`LICHESS_BOT_TOKEN` for limits); Chess.com newest month first via `chesscom_import._get` / `to_raw`. Each run replaces the profile's game list with what was downloaded, but games already deep-analysed are kept as they are (not re-analysed, and never downgraded by a Quick Scout).
+- `record(raw, site, account, deep, ...)`: the scouted player's view: colour, score, expected (that game's ratings), status, plies, first `TREE_PLIES` (30) moves, opening (Lichess name; unnamed games named from the book trie), book exit (`by` "you" = them), `low_clock_end`. With evals: `acc`/`opp_acc`, `err`/`opp_err` per phase, `had_win`/`had_loss` (±300 cp), `tt_moves`/`tt_err` (their clock < 10% or 15 s before the move). Deep: `types` = `{position type: [moves, errors]}` from `position_insight.diagnose` on their moves from ply 16 ("your" in labels becomes "their").
+- `build_report(pid)`: `accounts` (games, main speed, latest rating, pp), `as_white` (first moves, replies met, their next choice), `as_black` (replies to each first move), `openings` (family × their colour: pp, points, W/D/L, book exit, accuracy, `yours` = your games in it with the other colour), `steer_by[your colour]` (3 weakest with ≥ `MIN_GAMES` 8 per colour you play; among the 6 weakest, lines you have 5+ games in first) and `avoid_by[your colour]` (3 strongest), plus flat `steer` (top one per colour, used by the summary) and `avoid`, `habits` (flags: time losses ≥ 25%, resign before move 30 ≥ 40%, time trouble ≥ 30%, vs higher/lower ≤ −5, long games 8+ below short), `phases` with `gap` vs opponents, `weakest_phase`, `conversion`, `defence`, `time_trouble`, `types`, `summary` sentences. `low` = under `SOLID_GAMES` (20).
+- Move orders (`_plans(games with them as the other colour, you_white)`): a tree of their games (first `PLAN_PLIES` 12 plies; per position: games, sum of score − expected, openings). Value of a position = their expected score vs expected: at your move, the minimum over your moves with ≥ `PLAN_MIN` (10) games; at their move, the average over their replies weighted by how often they chose them (replies under `PLAN_REPLY_MIN` 3 games take the position's own value). Every position's own value is shrunk toward the position before it (`PLAN_SHRINK` 30 games) so a few lucky games don't win. `walk` follows your best moves and their most likely reply (stops when no reply has 30%+ share or 10+ games). As White: candidates = each first move, plus the next-best move at each later decision on the best line (ranked by the change in the root value, weighted by how often that decision is reached); as Black: one plan per their top 3 first moves (`if_first`), filled with your next-best answers to their usual first move. Each plan: `line` (`san`, `label` move number, `you`, `share`), `opening`, `family`, `games` at the end, `pp_end`, `value`, `reach` (% they follow every move), `alts` (their deviations with share and value). `rep["plans"][your colour]`; the summary states the top plan per colour.
+- Rehearsal: `/rehearse` sends a challenge (`create_challenge(..., want_id=True)`), `set_pending(challenge id, pid)`. `trainer.play_game` calls `scout.rehearsal_for(game_id)` (not for championship games): no day's line is picked; `_bot_move` plays `rehearsal_move(lines for Castle's colour, moves so far)` (weighted by their frequency) until the position never occurred, then announces it and plays book/engine as usual (sidelines only on book moves). The log gets `rehearsal: {id, name}` (pill on Report Card).
+- Charts: `_charts.html` (`diverging`), shared with the dashboard; sortable tables: `_sortable.html`, shared with the Report Card.
 
 ### Puzzles (`training/puzzles.py`, `PuzzleBody.jsx`)
 - **Sources:** (1) Lichess imports, from the evals the importer already has; (2) the backfill (`start_backfill(months)`), which re-downloads already-imported games from the last N months (Lichess analysis, or `_local_evals` if none) via `lichess_import.puzzles_for_raw`, in `IMPORT_WORKERS` threads, resumable through `scanned`; (3) Game Review moments (blunder / mistake / missed win) via `add_from_review`, run in a background thread after a review is saved. Castle games get puzzles only through Game Review.
@@ -360,12 +388,13 @@ All personal data lives in **`data/`** (`config.DATA_DIR`, overridable with `DAT
 | `bot_strength.json` | Castle's Stockfish rating (engine scale) and history |
 | `maia_strength.json` | Castle's Maia rating (Lichess scale) and history |
 | `training_log.json` | Bot game records and weak spots |
-| `my_games.json` | Imported Lichess games and analysis |
+| `my_games.json` | Imported Lichess and Chess.com games and analysis (`cc_months_complete`, `cc_skipped`: Chess.com import progress) |
 | `lichess_db_cache.json` | Club-database explorer cache |
 | `repertoire.json` | Saved picks, recently drilled lines, colour and modes |
 | `game_reviews.json` | Saved Game Reviews |
 | `tournaments.json` | Active championship, finished championships (trophies = won ones) |
 | `puzzles.json` | Puzzles from your mistakes and their practice history |
+| `scouting.json` | Competitor Analysis: scouted players, their linked accounts and games |
 
 Daily zips of these files are kept in `backups/` (project root), also personal.
 
@@ -387,9 +416,10 @@ The user copies the new files over the project folder, so anything shipped overw
 | `LICHESS_BOT_TOKEN` | Required | bot, explorer, imports |
 | `LICHESS_USERNAME` | Required | the only account the bot plays |
 | `GEMINI_API_KEY` | Empty = AI coach off | review/llm_coach |
+| `CHESSCOM_USERNAME` | Empty = Chess.com import off | review/chesscom_import |
 | `CLOCK_MINUTES` / `CLOCK_INCREMENT` | 45 / 30 | bot challenges |
 | `COACH_LEVEL` | mistake (inaccuracy / mistake / blunder / off) | bot/coach |
-| `IMPORT_PERF` | blitz,rapid,classical | review/lichess_import |
+| `IMPORT_PERF` | blitz,rapid,classical | review/lichess_import, chesscom_import |
 | `LICHESS_DB_RATINGS` | 1800,2000,2200 | openings/club_db |
 | **Advanced** | | |
 | `STOCKFISH_PATH` | auto (`config.stockfish_path()`) | all engines |
@@ -409,7 +439,8 @@ The user copies the new files over the project folder, so anything shipped overw
 | `WEAK_SPOT_STEER` / `WEAK_SPOT_MASTERED` | 0.75 / 3 | bot games, weak spots |
 | `DRILL_WEAK_SPOT_STEER` / `DRILL_SIDELINE_CHANCE` | 0.30 / 0.25 | Opening Trainer |
 | `AUTO_DEEPEN` / `AUTO_DEEPEN_MAX_REQUESTS` | on / 300 | openings/book_deepening |
-| `IMPORT_MAX` / `IMPORT_WORKERS` / `IMPORT_ANALYSIS_TIME` / `IMPORT_WEAK_SPOTS` | 0 / 3 / 0.05 / on | review/lichess_import |
+| `IMPORT_MAX` / `IMPORT_WORKERS` / `IMPORT_ANALYSIS_TIME` / `IMPORT_WEAK_SPOTS` | 0 / 3 / 0.05 / on | review/lichess_import (workers and time also Deep Scout) |
+| `SCOUT_QUICK_GAMES` / `SCOUT_DEEP_MONTHS` / `SCOUT_DEEP_MAX` | 0 / 0 / 0 (no limit) | review/scout |
 | `PUZZLES` / `PUZZLE_VERIFY_TIME` | on / 0.8 | training/puzzles (on: imports make puzzles) |
 | `BACKUP` | on | config (daily zip of `data/`) |
 | `MAIA_MODEL` / `MAIA_UCI_PATH` | 23m / auto (`engines/maia3-env`) | bot/maia (optional Maia-3) |

@@ -87,7 +87,7 @@ async function post(url, body) {
 }
 
 const PHASES = [["", "All"], ["opening", "Opening"], ["middlegame", "Middlegame"], ["endgame", "Endgame"]];
-const SOURCES = [["", "All Games"], ["lichess", "Lichess"], ["castle", `Vs ${BOT}`]];
+const SOURCES = [["", "All Games"], ["lichess", "Lichess"], ["chesscom", "Chess.com"], ["castle", `Vs ${BOT}`]];
 
 export default function PuzzleBody({ initial }) {
   const [summary, setSummary] = useState(initial.summary || {});
@@ -242,7 +242,7 @@ export default function PuzzleBody({ initial }) {
             ))}
           </div>
           <div className="sub-label" style={{ marginTop: 12 }}>From</div>
-          <div className="sides" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
+          <div className="sides" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
             {SOURCES.map(([v, l]) => (
               <label key={v || "all"} className={source === v ? "side-opt is-on" : "side-opt"}>
                 <input type="radio" checked={source === v} onChange={() => setSource(v)} />{l}

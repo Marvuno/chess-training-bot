@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/static/favicon.ico">
+  <title>Competitor Analysis - {{ bot_name }}</title>
+  {% include "_style.html" %}
+  <style>
+    table.rc { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+    table.rc th { text-align: left; font-weight: 500; color: var(--color-neutral-500); font-size: 13px;
+                  padding: 8px 10px; border-bottom: 1px solid var(--color-divider); white-space: nowrap; }
+    table.rc td { padding: 9px 10px; border-bottom: 1px solid var(--color-divider); vertical-align: top; }
+    table.rc td.num, table.rc th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    table.rc td.cmp, table.rc th.cmp { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+    .muted { color: var(--color-neutral-500); }
+    .pill { display: inline-block; font-size: 13px; padding: 1px 8px; border-radius: 999px;
+            border: 1px solid var(--color-divider); color: var(--color-neutral-300); white-space: nowrap; }
+    a { color: var(--color-accent-300); }
+    .shell { max-width: 1440px; }
+    .tbl-wrap { overflow-x: auto; }
+    .small-sample td { opacity: .45; }
+    .imp-status { font-size: 14.5px; color: var(--color-neutral-300); margin: 4px 0 12px; }
+    .imp-status.bad { color: #f1a3a9; }
+    .panel { margin-bottom: 18px; }
+  </style>
+  {% if state.running %}<meta http-equiv="refresh" content="5">{% endif %}
+</head>
+<body>
+  <div class="shell">
+    {% include "_nav.html" %}
+    <header class="masthead">
+      <div>
+        <div class="masthead-title">Competitor Analysis</div>
+        <div class="masthead-sub">Scout a Player's Public Lichess and Chess.com Games: Their Weak Openings, Habits and Weakest Phase</div>
+      </div>
+    </header>
+
+    <div class="scout-grid">
+      <section class="panel">
+        <div class="panel-head"><h2 class="panel-title">New Player</h2></div>
+        <p class="muted" style="font-size:13.5px;margin:0 0 12px">Add Every Account You Know Belongs to This Player. Neither Site Can Tell Which Accounts Are the Same Person, So Only Link Accounts You're Sure Of. Each Username Is Checked as You Type.</p>
+        {% if error %}<p class="scout-error" role="alert">{{ error }}</p>{% endif %}
+        <form method="post" action="/competitors" id="new-player">
+          <div class="field"><label for="pname">Player Name (Your Label)</label>
+            <input class="input" id="pname" name="name" value="{{ form.name if form else '' }}" placeholder="e.g. Club Final Opponent"></div>
+          <div class="sub-label" style="margin-top:12px">Accounts</div>
+          <div id="acc-rows">
+            {% set rows = (form.accounts if form and form.accounts else [{"site": "lichess", "username": ""}]) %}
+            {% for a in rows %}
+            <div class="acc-row">
+              <select name="site" class="input acc-site">
+                <option value="lichess" {{ 'selected' if a.site == 'lichess' }}>Lichess</option>
+                <option value="chesscom" {{ 'selected' if a.site == 'chesscom' }}>Chess.com</option>
+              </select>
+              <input class="input acc-user" name="username" value="{{ a.username }}" placeholder="Username" autocomplete="off">
+              <span class="acc-flag {{ 'is-bad' if a.exists == false else ('is-warn' if a.note else ('is-ok' if a.exists else '')) }}">{{ a.note if a.note else ('Found' if a.exists else '') }}</span>
+              <button type="button" class="chip-x acc-del" aria-label="Remove This Account" title="Remove This Account">&times;</button>
+            </div>
+            {% endfor %}
+          </div>
+          <button type="button" class="btn btn-ghost" id="acc-add" style="margin-top:6px">+ Add Another Account</button>
+          <div class="field" style="margin-top:12px"><label for="speeds">Games to Scout</label>
+            <select class="input" id="speeds" name="speeds">
+              {% for v, l in speeds %}<option value="{{ v }}" {{ 'selected' if form and form.speeds == v }}>{{ l }}</option>{% endfor %}
+            </select></div>
+          <button class="btn btn-primary" type="submit" style="margin-top:14px">Create Player</button>
+        </form>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2 class="panel-title">Your Scouted Players</h2></div>
+        {% if state.running %}<p class="imp-status">Scouting&hellip; {{ state.stage }} {{ state.done }}{% if state.total %} / {{ state.total }}{% endif %} (Auto-Refreshing)</p>{% endif %}
+        {% if not players %}
+          <p class="empty-note">No Players Yet. Create One on the Left, Then Run a Quick Scout.</p>
+        {% else %}
+          <div class="scout-list">
+          {% for p in players %}
+            <a class="scout-card" href="/competitors/{{ p.id }}">
+              <div class="scout-card-name">{{ p.name }}</div>
+              <div class="scout-card-accs">
+                {% for a in p.accounts %}<span class="pill pill-site pill-{{ a.site }}">{{ 'Chess.com' if a.site == 'chesscom' else 'Lichess' }}: {{ a.username }}</span>
+                  {% if a.note %}<span class="acc-flag is-warn" title="{{ a.note }}">!</span>{% endif %}{% endfor %}
+              </div>
+              <div class="muted" style="font-size:13px">{{ p.n_games }} Games
+                {% if p.mode %}&middot; {{ 'Deep' if p.mode == 'deep' else 'Quick' }} Scout {{ p.updated|int|datetime if p.updated }}{% else %}&middot; Not Scouted Yet{% endif %}</div>
+            </a>
+          {% endfor %}
+          </div>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+<script>
+(function () {
+  const rows = document.getElementById("acc-rows");
+  function wire(row) {
+    const site = row.querySelector(".acc-site"), user = row.querySelector(".acc-user"), flag = row.querySelector(".acc-flag");
+    let t = null, seq = 0;
+    function check() {
+      const u = user.value.trim();
+      flag.className = "acc-flag"; flag.textContent = "";
+      if (!u) return;
+      const my = ++seq;
+      flag.textContent = "Checking\u2026";
+      fetch(`/api/competitors/check?site=${site.value}&username=${encodeURIComponent(u)}`).then(r => r.json()).then(d => {
+        if (my !== seq) return;
+        if (d.exists === false) { flag.className = "acc-flag is-bad"; flag.textContent = d.note || "Not Found"; }
+        else if (d.exists && d.note) { flag.className = "acc-flag is-warn"; flag.textContent = d.note; }
+        else if (d.exists) { flag.className = "acc-flag is-ok"; flag.textContent = "Found: " + d.username; }
+        else { flag.className = "acc-flag is-warn"; flag.textContent = d.note || "Couldn't Check"; }
+      }).catch(() => { if (my === seq) { flag.className = "acc-flag is-warn"; flag.textContent = "Couldn't Check"; } });
+    }
+    user.addEventListener("input", () => { clearTimeout(t); t = setTimeout(check, 600); });
+    site.addEventListener("change", check);
+    row.querySelector(".acc-del").addEventListener("click", () => {
+      if (rows.children.length > 1) row.remove(); else { user.value = ""; check(); }
+    });
+  }
+  Array.from(rows.children).forEach(wire);
+  document.getElementById("acc-add").addEventListener("click", () => {
+    const row = rows.children[0].cloneNode(true);
+    row.querySelector(".acc-user").value = "";
+    const f = row.querySelector(".acc-flag"); f.className = "acc-flag"; f.textContent = "";
+    rows.appendChild(row); wire(row); row.querySelector(".acc-user").focus();
+  });
+})();
+</script>
+</body>
+</html>

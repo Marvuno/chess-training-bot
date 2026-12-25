@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import json
 import threading
 import webbrowser
@@ -295,6 +296,8 @@ def _tournament_record(game_id):
 
 app.jinja_env.globals["tournament_record"] = _tournament_record
 app.jinja_env.filters["from_json"] = json.loads
+app.jinja_env.filters["datetime"] = lambda ts: time.strftime("%Y-%m-%d %H:%M", time.localtime(int(ts or 0)))
+app.jinja_env.filters["date_ms"] = lambda ms: time.strftime("%Y-%m-%d", time.localtime(int(ms or 0) / 1000))
 
 
 def _championship_opening(tid):
@@ -613,7 +616,8 @@ def puzzles_page():
     from chess_trainer.review import lichess_import
     games = lichess_import.load_store()["games"]
     return render_template("puzzles.html", state={
-        "summary": puzzles.summary(), "imported": len(games), "job": puzzles.STATE,
+        "summary": puzzles.summary(), "imported": sum(1 for g in games.values() if lichess_import.site_of(g) == "lichess"),
+        "job": puzzles.STATE,
         "opening": request.args.get("opening", "")})
 
 
@@ -748,9 +752,10 @@ def report() -> str:
     eng = request.args.get("engine", "")
     eng = eng if eng in ("stockfish", "maia") else ""
     from chess_trainer.review import dashboard
-    dash = dashboard.build(request.args.get("dash", "lichess"))
+    dash = dashboard.build(request.args.get("dash", "online"))
     return render_template("report.html", d=dash, r=training_log.build_report(eng, request.args.get("recent") == "all"),
-                           mg=lichess_import.build_report(),
+                           mg=lichess_import.build_report(site=request.args.get("site", "")),
+                           chesscom_user=(os.getenv("CHESSCOM_USERNAME") or "").strip(),
                            mg_side=request.args.get("side", "") if request.args.get("side") in ("white", "black") else "",
                            **setup_status())
 
@@ -766,9 +771,11 @@ def imported_games() -> str:
         page = int(request.args.get("page", "1"))
     except ValueError:
         page = 1
-    data = lichess_import.list_games(opening, side, result, page)
-    qs = urlencode({"opening": opening, "side": side, "result": result})
-    return render_template("games.html", opening=opening, side=side, result=result, qs=qs,
+    site = request.args.get("site", "")
+    site = site if site in lichess_import.SITES else ""
+    data = lichess_import.list_games(opening, side, result, page, site=site)
+    qs = urlencode({"opening": opening, "side": side, "result": result, "site": site})
+    return render_template("games.html", opening=opening, side=side, result=result, qs=qs, site=site,
                            **data, **setup_status())
 
 
@@ -782,12 +789,122 @@ def delete_bot_game():
     return redirect("/report")
 
 
+# ---- Competitor Analysis ------------------------------------------------------------------
+@app.route("/competitors", methods=["GET", "POST"])
+def competitors_page():
+    from chess_trainer.review import scout
+    error, form = None, None
+    if request.method == "POST":
+        accounts = [{"site": st, "username": u} for st, u in zip(request.form.getlist("site"), request.form.getlist("username"))]
+        res = scout.create(request.form.get("name", ""), accounts, request.form.get("speeds") or scout.DEFAULT_SPEEDS)
+        if res["ok"]:
+            return redirect(url_for("competitor_page", pid=res["pid"]))
+        error, form = res.get("error"), {"name": request.form.get("name", ""), "accounts": res.get("checks") or accounts,
+                                          "speeds": request.form.get("speeds")}
+    return render_template("competitors.html", players=scout.profiles(), state=dict(scout.STATE),
+                           error=error, form=form, speeds=SCOUT_SPEEDS, **setup_status())
+
+
+SCOUT_SPEEDS = [("blitz,rapid,classical", "Blitz, Rapid and Classical"), ("bullet,blitz,rapid,classical", "All Except Daily"),
+                ("bullet", "Bullet Only"), ("blitz", "Blitz Only"), ("rapid", "Rapid Only"), ("classical", "Classical Only")]
+
+
+@app.route("/api/competitors/check")
+def competitor_check():
+    """Live check of one account (the form flags usernames that don't exist)."""
+    from chess_trainer.review import scout
+    site = request.args.get("site", "")
+    if site not in scout.SITES:
+        return jsonify({"exists": False, "note": "Unknown Site"})
+    return jsonify(scout.check_account(site, request.args.get("username", "")))
+
+
+@app.route("/competitors/<pid>")
+def competitor_page(pid: str):
+    from chess_trainer.review import scout
+    rep = scout.build_report(pid)
+    if rep is None:
+        return redirect(url_for("competitors_page"))
+    note = request.args.get("note")
+    return render_template("competitor.html", rep=rep, pid=pid, state=dict(scout.STATE), note=note,
+                           error=request.args.get("error"), speeds=SCOUT_SPEEDS,
+                           quick_n=scout._int_env("SCOUT_QUICK_GAMES", 0), deep_months=scout._int_env("SCOUT_DEEP_MONTHS", 0),
+                           deep_max=scout._int_env("SCOUT_DEEP_MAX", 0),
+                           to_analyse=sum(1 for g in scout.get(pid).get("games", {}).values() if not g.get("deep")),
+                           **setup_status())
+
+
+@app.route("/competitors/<pid>/games")
+def competitor_games(pid: str):
+    """Their games behind a plan / opening, each linking to the game on Lichess or Chess.com."""
+    from chess_trainer.review import scout
+    moves = [m for m in (request.args.get("moves") or "").split(",") if m]
+    data = scout.games_for(pid, request.args.get("color", ""), moves, request.args.get("family", ""))
+    if data is None:
+        return redirect(url_for("competitors_page"))
+    return render_template("competitor_games.html", d=data, pid=pid, **setup_status())
+
+
+@app.route("/competitors/<pid>/scout", methods=["POST"])
+def competitor_scout(pid: str):
+    from chess_trainer.review import scout
+    msg = scout.start(pid, request.form.get("mode", "quick"))
+    return redirect(url_for("competitor_page", pid=pid, note=msg))
+
+
+@app.route("/competitors/<pid>/account", methods=["POST"])
+def competitor_account(pid: str):
+    from chess_trainer.review import scout
+    if request.form.get("remove"):
+        scout.remove_account(pid, request.form.get("site", ""), request.form.get("username", ""))
+        return redirect(url_for("competitor_page", pid=pid))
+    res = scout.add_account(pid, request.form.get("site", ""), request.form.get("username", ""))
+    if not res["ok"]:
+        return redirect(url_for("competitor_page", pid=pid, error=res["error"]))
+    return redirect(url_for("competitor_page", pid=pid, note="Account Added - Run a Scout to Include Its Games."))
+
+
+@app.route("/competitors/<pid>/settings", methods=["POST"])
+def competitor_settings(pid: str):
+    from chess_trainer.review import scout
+    data = scout.load()
+    p = data["profiles"].get(pid)
+    if p:
+        if request.form.get("delete"):
+            scout.delete(pid)
+            return redirect(url_for("competitors_page"))
+        if request.form.get("name"):
+            p["name"] = request.form["name"].strip()
+        if request.form.get("speeds"):
+            p["speeds"] = request.form["speeds"]
+        scout._save(data)
+    return redirect(url_for("competitor_page", pid=pid, note="Saved."))
+
+
+@app.route("/competitors/<pid>/rehearse", methods=["POST"])
+def competitor_rehearse(pid: str):
+    """Challenge you to a game where Castle plays this player's openings."""
+    from chess_trainer.review import scout
+    username = PROFILE.allowed_username or (os.getenv("LICHESS_USERNAME") or "").strip()
+    if not username:
+        return redirect(url_for("competitor_page", pid=pid, error="Set LICHESS_USERNAME in .env First."))
+    color = request.form.get("color", "random")
+    color = color if color in ("white", "black", "random") else "random"
+    res = create_challenge(username, color, want_id=True)
+    if not res or not res[0]:
+        return redirect(url_for("competitor_page", pid=pid, error="Lichess Did Not Accept the Challenge."))
+    scout.set_pending(res[0], pid)
+    webbrowser.open(res[1])
+    ensure_listener()
+    return redirect(url_for("competitor_page", pid=pid, note="Rehearsal Challenge Sent - Accept It on Lichess."))
+
+
 @app.route("/import", methods=["POST"])
 def import_games():
     from flask import redirect
     from chess_trainer.review import lichess_import
-    lichess_import.start()
-    return redirect("/report")
+    lichess_import.start(request.args.get("site") or request.form.get("site") or "lichess")
+    return redirect("/report#lichess-games")
 
 
 def run_server() -> None:

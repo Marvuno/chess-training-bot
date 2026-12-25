@@ -31,7 +31,7 @@
     <header class="masthead">
       <div>
         <div class="masthead-title">Imported Games</div>
-        <div class="masthead-sub">Your Lichess Games vs Humans, Newest First</div>
+        <div class="masthead-sub">Your Lichess and Chess.com Games vs Humans, Newest First</div>
       </div>
       <div class="masthead-meta">
         <a class="btn btn-ghost" href="/report" style="text-decoration:none">&larr; Back to Report Card</a>
@@ -50,6 +50,12 @@
             <option value="white" {{ 'selected' if side == 'white' }}>White</option>
             <option value="black" {{ 'selected' if side == 'black' }}>Black</option>
           </select></div>
+        <div><div class="sub-label">Site</div>
+          <select name="site">
+            <option value="">Both Sites</option>
+            <option value="lichess" {{ 'selected' if site == 'lichess' }}>Lichess</option>
+            <option value="chesscom" {{ 'selected' if site == 'chesscom' }}>Chess.com</option>
+          </select></div>
         <div><div class="sub-label">Result</div>
           <select name="result">
             <option value="">All</option>
@@ -60,20 +66,22 @@
       </form>
       {% if total %}
         <div class="tbl-wrap"><table class="rc">
-          <thead><tr><th>Date</th><th>Opening</th><th>Side</th><th>Result</th><th class="cmp">You vs Opp</th>
+          <thead><tr><th>Date</th><th>Site</th><th>Opponent</th><th>Opening</th><th>Side</th><th>Result</th><th class="cmp">You vs Opp</th>
             <th class="num">Eval @ 12</th><th class="cmp">Book Exit</th><th class="cmp">Mistakes + Blunders</th>
             <th class="cmp">Accuracy %</th><th></th></tr></thead>
           <tbody>
           {% for g in games %}
             <tr>
-              <td class="muted">{{ g.date }}</td><td>{{ g.opening }}</td><td>{{ g.color|title }}</td>
+              <td class="muted">{{ g.date }}</td>
+              <td><span class="pill pill-site pill-{{ g.site or 'lichess' }}">{{ 'Chess.com' if g.site == 'chesscom' else 'Lichess' }}</span></td>
+              <td>{{ g.opponent or '—' }}</td><td>{{ g.opening }}</td><td>{{ g.color|title }}</td>
               <td>{{ {1: 'Win', 0.5: 'Draw', 0: 'Loss'}.get(g.score, '—') }}</td>
               <td class="cmp">{{ g.my_rating or '—' }} <span class="muted">vs</span> {{ g.opp_rating or '—' }}</td>
               <td class="num">{{ pawns(g.eval12) }}</td>
               <td class="cmp">{% if g.book_exit %}Move {{ g.book_exit.move }} <span class="muted">({{ g.book_exit.by|title }})</span>{% else %}<span class="muted">—</span>{% endif %}</td>
               <td class="cmp">{{ err4(g.errors) }}</td>
               <td class="cmp">{{ acc4(g.accuracy) }}</td>
-              <td style="white-space:nowrap"><a href="/review/{{ g.id }}">Review</a> &middot; <a href="{{ g.url }}" target="_blank" rel="noopener">View</a></td>
+              <td style="white-space:nowrap"><a href="/review/{{ g.id }}">Review</a> &middot; <a href="{{ g.url }}" target="_blank" rel="noopener">View on {{ 'Chess.com' if g.site == 'chesscom' else 'Lichess' }}</a></td>
             </tr>
           {% endfor %}
           </tbody>

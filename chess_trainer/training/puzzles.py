@@ -205,8 +205,8 @@ def add_from_game(meta: dict, moves: List[chess.Move], evals_white: List[float],
                     "fen": board.fen(), "side": "white" if my_color == chess.WHITE else "black",
                     "phase": phases[i], "time_trouble": _time_trouble(clocks, i, clock_initial),
                     "opponent": meta.get("opponent") or "", "date": meta.get("date") or "",
-                    "opening": meta.get("opening") or "", "url": f"https://lichess.org/{meta['id']}"
-                    + ("/black" if my_color == chess.BLACK else "") + f"#{i + 1}",
+                    "opening": meta.get("opening") or "", "url": (meta.get("url") if meta.get("source") == "chesscom" and meta.get("url")
+                            else f"https://lichess.org/{meta['id']}" + ("/black" if my_color == chess.BLACK else "") + f"#{i + 1}"),
                     "source": meta.get("source") or "lichess",
                     "prev": board.peek().uci() if board.move_stack else None,
                     "added": int(time.time()), "box": 0, "due": 0, "seen": 0, "solved": 0,
@@ -289,8 +289,8 @@ def _backfill(months: int) -> int:
     store = li.load_store()
     since_ms = int((time.time() - months * 30 * DAY) * 1000)
     done = scanned_ids()
-    wanted = {gid for gid, g in store["games"].items()
-              if int(g.get("created") or 0) >= since_ms and gid not in done}
+    wanted = {gid for gid, g in store["games"].items()  # Chess.com games got their puzzles at import
+              if int(g.get("created") or 0) >= since_ms and gid not in done and li.site_of(g) == "lichess"}
     if not wanted:
         return 0
     STATE.update(stage="Downloading")
@@ -332,7 +332,9 @@ def _visible(p: dict, include_tt: bool, phase: str, source: str, opening: str = 
         return False
     if source == "castle" and p.get("source") != "bot":
         return False
-    if source == "lichess" and p.get("source") == "bot":
+    if source == "lichess" and p.get("source") in ("bot", "chesscom"):
+        return False
+    if source == "chesscom" and p.get("source") != "chesscom":
         return False
     if opening and (p.get("opening") or "").split(":")[0].strip() != opening.split(":")[0].strip():
         return False

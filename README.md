@@ -5,7 +5,8 @@ A personal trainer for your opening repertoire. You pick the openings you want t
 - **Castle**, a Lichess bot, challenges you and plays those openings at a strength that matches yours.
 - A **chat coach** explains your mistakes during the game.
 - A **Opening Trainer** in your browser drills the moves until you know them.
-- A **report card** shows which openings need work, using your bot games and your real Lichess games.
+- A **report card** shows which openings need work, using your bot games and your real Lichess and Chess.com games.
+- **Competitor Analysis** scouts another player's public games for weak openings and habits, and Castle can rehearse their openings with you.
 - **Puzzles** turn your own mistakes into "find the move" exercises that come back until you know them.
 
 It runs on your own PC (Windows). Lichess is used for the games themselves, and the move analysis runs locally with Stockfish.
@@ -44,7 +45,7 @@ Copy `.env_example` to a new file named `.env` in the same folder and open it in
 LICHESS_BOT_TOKEN="lip_..."          # the token from Step 2
 LICHESS_USERNAME="YourLichessName"   # YOUR normal account; the bot only plays you
 ```
-Optionally add a free `GEMINI_API_KEY` for the AI coach (see Game Review). Everything else is optional and explained in the file. Stockfish and the bot's account name are found automatically.
+Optionally add a free `GEMINI_API_KEY` for the AI coach (see Game Review), and `CHESSCOM_USERNAME` to import your Chess.com games too. Everything else is optional and explained in the file. Stockfish and the bot's account name are found automatically.
 
 ### Step 4: Get the opening book
 The bot plays openings from a local file, `data/opening_book.json`.
@@ -220,7 +221,7 @@ Click **Report Card** in the top menu, or go to http://localhost:8000/report.
 
 A **Jump To** bar at the top stays in view while you scroll, with links to each section (At a Glance, My Lichess Games; Castle's Summary, By Opening, Weak Spots and Recent Games) and back to the top.
 
-**Your Openings at a Glance** (the dashboard at the top) answers "what should I work on?". It uses your Lichess games by default; the **Lichess Games / Vs Castle / Both** buttons switch the source.
+**Your Openings at a Glance** (the dashboard at the top) answers "what should I work on?". It uses your online games (Lichess and Chess.com together) by default; the **Online Games / Lichess / Chess.com / Vs Castle / Everything** buttons switch the source. Pooling both sites is fair here: score vs expected compares each game with its own rating gap.
 - **Tiles:** games, your overall score vs expected, accuracy by phase, and weak spots due.
 - **Strongest and Weakest** openings as White and as Black, ranked by **score vs expected** (what you scored minus what the rating gaps predicted), so beating weaker players doesn't flatter an opening. Only openings with 10+ games are ranked.
 - **Biggest Leaks:** the openings that cost you the most points (how far below expected, times how often you play them). For each: your accuracy per phase compared with your average, the book exit, and a short "where it goes wrong" (opening preparation, a weak phase, or just results). Buttons: **Drill It in Opening Trainer** (opens the trainer with that opening and colour picked), **Puzzles From It** (puzzles from that opening only), **See the Games**, and its due weak spots.
@@ -229,15 +230,19 @@ A **Jump To** bar at the top stays in view while you scroll, with links to each 
 
 Click any **table heading** on the page to sort by that column (click again to reverse).
 
-- **Import My Lichess Games:** downloads your blitz, rapid and classical games against humans and analyses them. The first import of a few thousand games takes a while. The black window shows progress, and you can keep training meanwhile.
+- **Import Lichess Games:** downloads your blitz, rapid and classical games against humans and analyses them. The first import of a few thousand games takes a while. The black window shows progress, and you can keep training meanwhile.
+- **Import Chess.com Games** (needs `CHESSCOM_USERNAME` in `.env`): downloads your rated Chess.com games month by month (one request per month, sent one at a time, as Chess.com asks). Chess.com gives no move-by-move analysis, so your own Stockfish analyses every game: accuracy, mistakes and book exit are measured exactly as for Lichess games, openings get the same Lichess names (so "Italian Game" from either site is one opening), and mistakes become puzzles. Chess.com refreshes its data at most every 12 to 24 hours, so a game you just played may only show up the next day. Later imports only fetch new months. Only one import runs at a time.
+- **Where a game came from** is always shown: a **Lichess**, **Chess.com** or **Vs Castle** tag on the imported-games list and the Game Review list, and site filters on the Report Card, Game Review and Puzzles.
+- **Ratings:** your and your opponents' Chess.com ratings are kept as they are. Lichess and Chess.com ratings are different scales, so **Performance** is shown per site: a Performance line for each above the table, and two columns in it, **Performance (Lichess)** and **Performance (Chess.com)**, each with the number of games behind it in brackets, e.g. "1932 (587)". Score vs expected and accuracy combine both sites.
+- **Openings with fewer than 10 games** are hidden; click **View More** under the table to show them (and **Show Less** to hide them again).
+- **If games seem to be missing from a Chess.com import:** the message after the import says how many games were downloaded, how many are in your speeds, and how many were left out and why (other speeds such as bullet or daily, unrated games, chess variants, unreadable games). Each import also re-checks any month that wasn't fully imported before, so a run that stopped part-way is finished next time.
 - **Per opening**, for your real games (with a White/Black filter) and separately for your bot games, the report shows:
 
   | Column | What it means |
   |---|---|
-  | Performance | The rating you played at in that opening |
+  | Performance | The rating you played at in that opening (for your online games: one column per site, games in brackets) |
   | Score vs Expected | Real games only. How much better or worse you scored than the rating gaps predict. For bot games the report shows a plain **Score**, where 50% is par. |
   | Book Exit | When the game left master theory, who left it, and the evaluation right after |
-  | Mistakes + Blunders | Average per game |
   | Accuracy % | Calculated the same way as Lichess |
 - **Bot games** show the score, book exit and accuracy (no mistake/blunder counts: Castle's own errors make them misleading; use Game Review for that).
 - **Stockfish / Maia:** bot games from both engines are shown together, each tagged with the engine Castle used. The **All Games / Stockfish / Maia** buttons filter them. Ratings and Performance are always shown per engine, because the two use different scales.
@@ -246,6 +251,31 @@ Click any **table heading** on the page to sort by that column (click again to r
 - **View All Imported Games** opens a separate table of your Lichess games.
 
 **Small samples:** with only a few games, Score vs Expected and Performance swing a lot from luck. Trust them after about 30 games in an opening.
+
+---
+
+## 8b. Competitor Analysis (scout another player)
+
+Click **Competitor Analysis** in the top menu, or go to http://localhost:8000/competitors.
+
+1. **Create a player:** give them a label and add every account you know is theirs (Lichess and/or Chess.com). Neither site can tell which accounts belong to the same person, so only link accounts you're sure of. Each username is checked as you type: a username that doesn't exist is flagged in red and the player can't be created until you fix it; a closed account (or one closed for fair play / terms-of-service reasons) is flagged in amber but allowed. You can link or unlink accounts later under **Accounts and Settings**.
+2. **Quick Scout** (seconds to a few minutes): **all** their games in the chosen speeds, with no engine: moves, results and clocks, plus Lichess's own analysis for games they had analysed there.
+3. **Deep Scout** (background, roughly 20 minutes per 1,000 games): **all** their games again, each analysed by your Stockfish. Games already analysed in an earlier Deep Scout are kept, so repeating it only analyses new games; the page shows how many games still need analysing and roughly how long that takes. A Quick Scout never throws away Deep analysis.
+
+The player's page shows:
+- **Prep Sheet:** the main findings in plain words, then two boxes, **When You Play White** and **When You Play Black**. Each has:
+  - **Best Move Orders** (up to 3): the moves for you to play, given how they usually reply, that lead them into their worst results. A weak opening is only useful if you can get there, so this looks at their actual move choices: your moves are in bold, their replies show how often they play them. Each shows where it lands, how often they go along with the whole line, their expected score vs expected if you play it, what they score when they deviate, **Drill It in Opening Trainer**, and **See Their Games**. As Black, the plans start from their usual first moves ("If They Open 1.e4 (93% of Games)").
+  - **Their Weakest Openings Overall** (folded away): weak lines they rarely allow, for reference.
+  - **Avoid:** their 3 strongest openings for that colour.
+  - Then **Rehearse vs Castle**: Castle plays this player's opening moves, picked by how often they chose each one, then plays normally from the first position they never reached. Rehearsal games are tagged on the Report Card.
+- **Their Repertoire:** what they play as White (and their answers to your replies) and how they answer 1.e4, 1.d4 and so on as Black, each with their score vs expected.
+- **Openings:** a score-vs-expected chart and a sortable table, with how often they leave the book first.
+- **Habits:** losses on time, early resignations, games ending in time trouble, results against higher- and lower-rated players, long games, draw rate.
+- **Phases and Calculation** (analysed games): their accuracy and mistakes per phase compared with their opponents in the same games, converting winning positions, saving lost ones, mistakes in time trouble; after a Deep Scout, the **Position Types They Misplay**.
+- **See Their Games** (on each move order and opening, and by clicking an opening's name in the Openings table) lists every game of theirs behind it, newest first, with the result and an **Open on Lichess / Open on Chess.com** link to the game itself.
+- **Accounts** and **Recent Games**, each tagged Lichess or Chess.com. Ratings stay on each site's own scale; results are compared as score vs expected per game, so both sites can be pooled.
+
+Findings from fewer than 20 games carry a **Low Confidence** tag. In the Openings table, openings with fewer than 8 games are hidden until you click **View More**. Scouting data is kept in `data/scouting.json`, separate from your own games.
 
 ---
 
@@ -271,12 +301,13 @@ Everything personal is kept in the **`data` folder**, plus your `.env` settings 
 | `data/bot_strength.json` | Castle's Stockfish rating |
 | `data/maia_strength.json` | Castle's Maia rating |
 | `data/training_log.json` | Bot games and weak spots |
-| `data/my_games.json` | Imported Lichess games |
+| `data/my_games.json` | Imported Lichess and Chess.com games |
 | `data/lichess_db_cache.json` | Saved club moves |
 | `data/repertoire.json` | Your saved picks, colour and modes |
 | `data/game_reviews.json` | Your saved game reviews |
 | `data/tournaments.json` | Your championships and trophies |
 | `data/puzzles.json` | Your puzzles and how you did on them |
+| `data/scouting.json` | Your scouted players (Competitor Analysis) |
 
 **Automatic backup:** the first time you start the app each day, the `data` folder is copied into `backups\data-YYYY-MM-DD.zip` in the program folder. The last 7 days are kept. To restore, close the app and unzip one of them into `data`. (`BACKUP=off` in `.env` turns this off.)
 
@@ -317,7 +348,9 @@ Add any of these to `.env` only if you want to change the default.
 | `BOOK_VARIETY` | 0.5 | 0 = master frequencies, 1 = all book moves equally likely |
 | `AUTO_DEEPEN` | on | Extend the openings you train automatically |
 | `IMPORT_MAX` | 0 | How many games to import (0 = all) |
-| `IMPORT_WORKERS` / `IMPORT_ANALYSIS_TIME` | 3 / 0.05 | Speed vs accuracy of analysing imported games |
+| `IMPORT_WORKERS` / `IMPORT_ANALYSIS_TIME` | 3 / 0.05 | Speed vs accuracy of analysing imported games (also Deep Scout) |
+| `SCOUT_QUICK_GAMES` | 0 (all) | Competitor Analysis: optional cap on games per account in a Quick Scout |
+| `SCOUT_DEEP_MONTHS` / `SCOUT_DEEP_MAX` | 0 / 0 (all) | Deep Scout: optional limits, months back and most games per account |
 | `PUZZLES` / `PUZZLE_VERIFY_TIME` | on / 0.8 | `off` = imports don't make puzzles; seconds of Stockfish per puzzle check |
 | `BACKUP` | on | `off` = no daily backup of the `data` folder |
 | `MAIA_MODEL` | 23m | Maia-3 model size: `5m`, `23m` or `79m` |

@@ -113,7 +113,7 @@ def reviewed_ids() -> set:
 
 # ---- the game list -----------------------------------------------------------
 def list_games(q: str = "", source: str = "", limit: int = 300) -> List[dict]:
-    """Bot games and imported Lichess games, newest first."""
+    """Bot games and imported Lichess / Chess.com games, newest first. source: bot, lichess, chesscom."""
     from chess_trainer.review import lichess_import
     from chess_trainer.training import training_log
     out = []
@@ -123,14 +123,14 @@ def list_games(q: str = "", source: str = "", limit: int = 300) -> List[dict]:
                     "opening": g.get("opening") or "", "score": g.get("your_score"),
                     "my_rating": None, "opp_rating": g.get("bot_played_at")})
     for g in lichess_import.load_store().get("games", {}).values():
-        out.append({"id": g.get("id"), "date": g.get("date", ""), "source": "lichess",
+        out.append({"id": g.get("id"), "date": g.get("date", ""), "source": lichess_import.site_of(g),
                     "opponent": g.get("opponent") or "", "color": g.get("color"),
                     "opening": g.get("opening") or "", "score": g.get("score"),
                     "my_rating": g.get("my_rating"), "opp_rating": g.get("opp_rating")})
     q = (q or "").casefold().strip()
     if q:
         out = [g for g in out if q in (g["opening"] + " " + g["opponent"]).casefold()]
-    if source in ("bot", "lichess"):
+    if source in ("bot", "lichess", "chesscom"):
         out = [g for g in out if g["source"] == source]
     done = reviewed_ids()
     for g in out:
@@ -157,8 +157,12 @@ def _local_record(game_id: str) -> Optional[dict]:
     from chess_trainer.training import training_log
     g = lichess_import.load_store().get("games", {}).get(game_id)
     if g:
-        return {"color": g.get("color"), "moves": g.get("moves") or [], "opening": g.get("opening"),
-                "opponent": g.get("opponent"), "date": g.get("date"), "source": "lichess",
+        site = lichess_import.site_of(g)
+        return {"color": g.get("color"), "moves": g.get("all_moves") or g.get("moves") or [],
+                "opening": g.get("opening"), "url": g.get("url"), "full": bool(g.get("all_moves")),
+                "clocks": g.get("clocks") or [], "clock_initial": g.get("clock_initial"),
+                "clock_increment": g.get("clock_increment"),
+                "opponent": g.get("opponent"), "date": g.get("date"), "source": site,
                 "my_rating": g.get("my_rating"), "opp_rating": g.get("opp_rating"), "score": g.get("score")}
     for g in training_log.load().get("games", []):
         if g.get("id") == game_id:
@@ -274,13 +278,21 @@ def _progress(game_id: str, pct: int, text: str) -> None:
 def review_game(game_id: str) -> dict:
     username = (os.getenv("LICHESS_USERNAME") or "").casefold()
     local = _local_record(game_id) or {}
-    _progress(game_id, 2, "Fetching the Game From Lichess")
-    raw = fetch_game(game_id)
-
     clocks: List[int] = []
     clock_init = clock_inc = None
     color = local.get("color")
-    if raw:
+    if local.get("source") == "chesscom":  # the whole game was stored at import (Chess.com can't be re-fetched by id)
+        raw = None
+        _progress(game_id, 2, "Loading the Chess.com Game")
+    else:
+        _progress(game_id, 2, "Fetching the Game From Lichess")
+        raw = fetch_game(game_id)
+    if local.get("full"):
+        moves = [chess.Move.from_uci(u) for u in local["moves"]]
+        clocks = local.get("clocks") or []
+        clock_init, clock_inc = local.get("clock_initial"), local.get("clock_increment")
+        partial = False
+    elif raw:
         moves = _parse_san_moves(raw.get("moves", ""))
         clocks = raw.get("clocks") or []
         clk = raw.get("clock") or {}
@@ -410,7 +422,7 @@ def review_game(game_id: str) -> dict:
         "date": local.get("date") or "", "source": local.get("source") or "lichess",
         "opponent": local.get("opponent") or "", "engine": local.get("engine"), "my_rating": local.get("my_rating"),
         "opp_rating": local.get("opp_rating"), "score": local.get("score"),
-        "url": f"https://lichess.org/{game_id}", "partial": partial,
+        "url": local.get("url") or f"https://lichess.org/{game_id}", "partial": partial,
         "sans": sans, "fens": [b.fen() for b in boards], "ucis": [m.uci() for m in moves],
         "wp": wps, "evals": [_fmt_eval(c if me == chess.WHITE else -c) for c in cps], "evals_pov": "white", "clock_left": clock_left,
         "clock_initial": clock_init, "clock_increment": clock_inc,

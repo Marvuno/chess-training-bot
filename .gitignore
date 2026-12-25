@@ -201,8 +201,15 @@ cython_debug/
 chess-trainer-venv/
 
 # Personal data lives in data/ (created by the app). Only the opening book is shared.
+# This covers your Lichess AND Chess.com games (my_games.json), your scouted players and
+# their games (scouting.json), reviews, puzzles, ratings and backups' sources.
 data/*
 !data/opening_book.json
+# Named explicitly as well, so they stay out even if copied elsewhere in the project:
+scouting.json
+puzzles.json
+maia_strength.json
+tournaments.json
 .env.bak
 
 # Personal data from older versions (kept in the project root before data/ existed)

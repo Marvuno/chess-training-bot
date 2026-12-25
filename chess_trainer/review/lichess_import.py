@@ -45,7 +45,13 @@ EVAL_MOVE = 12            # "eval after the opening" = after move 12
 START_EVAL = 15           # centipawns for the starting position
 SKIP_STATUSES = {"aborted", "noStart", "created", "started", "unknownFinish"}
 
-STATE = {"running": False, "stage": None, "done": 0, "total": 0, "message": None, "ok": None}
+STATE = {"running": False, "stage": None, "done": 0, "total": 0, "message": None, "ok": None, "site": None}
+SITES = {"lichess": "Lichess", "chesscom": "Chess.com"}
+
+
+def site_of(g: dict) -> str:
+    """Where an imported game was played ("lichess" for records made before Chess.com import existed)."""
+    return g.get("site") or "lichess"
 _lock = threading.Lock()
 _store_lock = threading.Lock()
 
@@ -186,7 +192,8 @@ def close_engines() -> None:
 def _meta(raw: dict, my_side: str, opp: dict) -> dict:
     return {"id": raw.get("id"), "opponent": (opp.get("user") or {}).get("name"),
             "date": time.strftime("%Y-%m-%d", time.localtime((raw.get("createdAt") or 0) / 1000)),
-            "opening": (raw.get("opening") or {}).get("name") or "", "source": "lichess"}
+            "opening": (raw.get("opening") or {}).get("name") or "", "source": raw.get("site") or "lichess",
+            "url": raw.get("url")}
 
 
 def _puzzles(raw: dict, moves, evals, my_color: bool, my_side: str, opp: dict, stockfish: Optional[str]) -> int:
@@ -335,6 +342,7 @@ def analyse_game(raw: dict, username: str, trie, db, stockfish: Optional[str], t
         "date": time.strftime("%Y-%m-%d", time.localtime((raw.get("createdAt") or 0) / 1000)),
         "created": raw.get("createdAt") or 0,
         "speed": raw.get("speed"),
+        "site": raw.get("site") or "lichess",
         "color": my_side,
         "opponent": (opp.get("user") or {}).get("name"),
         "my_rating": my_rating,
@@ -426,30 +434,41 @@ def run_import() -> None:
     print(f"[import] done: {len(store['games'])} games in {STORE_FILE}")
 
 
-def start() -> str:
+def start(site: str = "lichess") -> str:
+    """Run one import at a time (both sites write the same store)."""
+    site = site if site in SITES else "lichess"
     with _lock:
         if STATE["running"]:
             return "Import Already Running."
-        STATE.update(running=True, message=None, ok=None)
+        STATE.update(running=True, message=None, ok=None, site=site)
 
     def job():
         try:
-            run_import()
-            STATE.update(message=f"Import Finished: {len(load_store()['games'])} Games.", ok=True)
+            if site == "chesscom":
+                from chess_trainer.review import chesscom_import
+                note = chesscom_import.run_import()
+                STATE.update(message=f"Chess.com Import Finished. {note}", ok=True)
+            else:
+                run_import()
+                n = sum(1 for g in load_store()["games"].values() if site_of(g) == site)
+                STATE.update(message=f"{SITES[site]} Import Finished: {n} {SITES[site]} Games.", ok=True)
         except Exception as e:
-            STATE.update(message=f"Import Failed: {e}", ok=False)
+            STATE.update(message=f"{SITES[site]} Import Failed: {e}", ok=False)
             print(f"[import] FAILED: {e}")
         finally:
             STATE.update(running=False, stage=None)
 
-    threading.Thread(target=job, name="lichess-import", daemon=True).start()
+    threading.Thread(target=job, name=f"{site}-import", daemon=True).start()
     return "Import Started - This Page Refreshes With Progress."
 
 
 # ---- report ------------------------------------------------------------------------
-def list_games(opening: str = "", side: str = "", result: str = "", page: int = 1, per_page: int = 100) -> dict:
+def list_games(opening: str = "", side: str = "", result: str = "", page: int = 1, per_page: int = 100,
+               site: str = "") -> dict:
     games = sorted(load_store()["games"].values(), key=lambda g: -g.get("created", 0))
     families = sorted({g["family"] for g in games})
+    if site in SITES:
+        games = [g for g in games if site_of(g) == site]
     want = {"win": 1.0, "draw": 0.5, "loss": 0.0}.get(result)
     if opening:
         games = [g for g in games if g["family"] == opening]
@@ -469,8 +488,23 @@ def _avg(xs):
     return round(sum(xs) / len(xs), 1) if xs else None
 
 
-def build_report(min_games: int = 10) -> dict:
-    games = list(load_store()["games"].values())
+def _perf_by_site(gs: List[dict]) -> Dict[str, dict]:
+    """Performance and average rating per site: Lichess and Chess.com ratings are different scales."""
+    out = {}
+    for site in SITES:
+        xs = [g for g in gs if site_of(g) == site]
+        if xs:
+            mine = [g["my_rating"] for g in xs if g.get("my_rating")]
+            out[site] = {"perf": stats.performance_rating([g.get("opp_rating") for g in xs], [g["score"] for g in xs]),
+                         "my_avg": round(sum(mine) / len(mine)) if mine else None, "games": len(xs)}
+    return out
+
+
+def build_report(min_games: int = 10, site: str = "") -> dict:
+    """Per (opening family, colour). site "" = both sites; performance is then per site."""
+    every = list(load_store()["games"].values())
+    counts = {s: sum(1 for g in every if site_of(g) == s) for s in SITES}
+    games = [g for g in every if site_of(g) == site] if site in SITES else every
     groups: Dict[tuple, List[dict]] = {}
     for g in games:
         groups.setdefault((g["family"], g["color"]), []).append(g)
@@ -481,8 +515,16 @@ def build_report(min_games: int = 10) -> dict:
         sc = [g["score"] for g in gs if g.get("expected") is not None]
         exits = [g["book_exit"] for g in gs if g.get("book_exit")]
         real_exits = [e for e in exits if not e.get("at_book_end")]
+        sites_here = {site_of(g) for g in gs}
         rows.append({
-            "perf": stats.performance_rating([g.get("opp_rating") for g in gs], [g["score"] for g in gs]),
+            # one number only when every game is from one site (ratings aren't comparable across sites)
+            "perf": (stats.performance_rating([g.get("opp_rating") for g in gs], [g["score"] for g in gs])
+                     if len(sites_here) == 1 else None),
+            "mixed": len(sites_here) > 1,
+            # performance on each site's own scale, with the games behind it
+            "perf_site": {s: {"perf": stats.performance_rating([g.get("opp_rating") for g in xs], [g["score"] for g in xs]),
+                              "games": len(xs)}
+                          for s in SITES for xs in [[g for g in gs if site_of(g) == s]] if xs},
             "avg_opp": round(sum(g["opp_rating"] for g in gs if g.get("opp_rating")) /
                              max(1, sum(1 for g in gs if g.get("opp_rating")))) if any(g.get("opp_rating") for g in gs) else None,
             "family": family, "color": color, "games": n,
@@ -502,11 +544,11 @@ def build_report(min_games: int = 10) -> dict:
         })
     rows.sort(key=lambda r: (-r["games"]))
     recent = sorted(games, key=lambda g: -g.get("created", 0))[:20]
-    mine = [g["my_rating"] for g in games if g.get("my_rating")]
     return {
-        "perf": stats.performance_rating([g.get("opp_rating") for g in games], [g["score"] for g in games]),
-        "my_avg": round(sum(mine) / len(mine)) if mine else None,
+        "perf_by_site": _perf_by_site(games), "site": site if site in SITES else "", "site_counts": counts,
+        "total_all": len(every),
         "rows": rows, "recent": recent, "count": len(games),
         "lichess_analysed": sum(1 for g in games if g.get("source") == "lichess"),
+        "stockfish_analysed": sum(1 for g in games if g.get("source") != "lichess"),
         "min_games": min_games, "state": dict(STATE),
     }

@@ -5,31 +5,7 @@
 {% macro pp(v) -%}{% if v is none %}&mdash;{% else %}{{ '%+d' % v }}%{% endif %}{%- endmacro %}
 {% macro side_tag(c) -%}<span class="dash-side dash-side-{{ c }}" title="{{ c|title }}">{{ 'W' if c == 'white' else 'B' }}</span>{%- endmacro %}
 
-{# diverging bar chart: rows = [{label, value(pp), title}], centred on 0 #}
-{% macro diverging(rows, max_abs, uid) -%}
-  {% set lw = 230 %}{% set W = 680 %}{% set rh = 26 %}{% set H = rows|length * rh + 8 %}
-  {% set half = (W - lw - 110) / 2 %}{% set zx = lw + 55 + half %}
-  <svg class="dash-chart" viewBox="0 0 {{ W }} {{ H }}" width="100%" role="img" aria-labelledby="{{ uid }}-t">
-    <title id="{{ uid }}-t">Score versus expected by opening, in percentage points</title>
-    <line x1="{{ zx }}" x2="{{ zx }}" y1="0" y2="{{ H }}" class="dash-zero" />
-    {% for r in rows %}
-      {% set y = loop.index0 * rh + 4 %}
-      {% set w = (r.value|abs) / max_abs * half %}
-      <g class="dash-row">
-        <title>{{ r.title }}</title>
-        <rect x="0" y="{{ y }}" width="{{ W }}" height="{{ rh }}" fill="transparent" />
-        <text x="{{ lw - 8 }}" y="{{ y + rh / 2 + 4 }}" text-anchor="end" class="dash-label">{{ r.label }}</text>
-        {% if r.value >= 0 %}
-          <rect x="{{ zx }}" y="{{ y + 6 }}" width="{{ [w, 2]|max }}" height="{{ rh - 12 }}" rx="3" class="dash-pos" />
-          <text x="{{ zx + w + 6 }}" y="{{ y + rh / 2 + 4 }}" class="dash-val">{{ '%+d' % r.value }}%</text>
-        {% else %}
-          <rect x="{{ zx - w }}" y="{{ y + 6 }}" width="{{ [w, 2]|max }}" height="{{ rh - 12 }}" rx="3" class="dash-neg" />
-          <text x="{{ zx - w - 6 }}" y="{{ y + rh / 2 + 4 }}" text-anchor="end" class="dash-val">{{ '%+d' % r.value }}%</text>
-        {% endif %}
-      </g>
-    {% endfor %}
-  </svg>
-{%- endmacro %}
+{% from "_charts.html" import diverging %}
 
 {% macro opening_rows(rs) -%}
   {%- set out = [] -%}
@@ -44,18 +20,21 @@
   <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
     <h2 class="panel-title">Your Openings at a Glance</h2>
     <div class="engine-filter" style="margin:0">
-      {% for v, l in (("lichess", "Lichess Games"), ("castle", "Vs " ~ bot_name), ("all", "Both")) %}
+      {% for v, l in (("online", "Online Games"), ("lichess", "Lichess"), ("chesscom", "Chess.com"), ("castle", "Vs " ~ bot_name), ("all", "Everything")) %}
         <a class="pill{{ ' is-on' if d.source == v }}" href="/report?dash={{ v }}#dashboard">{{ l }}</a>
       {% endfor %}
     </div>
   </div>
 
   {% if not d.games %}
-    <p class="empty-note">No games yet for this view. Import your Lichess games (below) or play {{ bot_name }}.</p>
+    <p class="empty-note">No Games Yet for This View. Import Your Lichess or Chess.com Games (Below) or Play {{ bot_name }}.</p>
   {% else %}
   <div class="dash-tiles">
     <div class="dash-tile"><div class="sub-label">Games</div><div class="dash-big">{{ d.games }}</div>
-      <div class="dash-note">{{ d.ranked|length }} Openings With {{ d.min_games }}+ Games Ranked</div></div>
+      <div class="dash-note">
+        {%- set parts = [] -%}
+        {%- for s, l in (("lichess", "Lichess"), ("chesscom", "Chess.com"), ("castle", bot_name)) if d.by_src[s] -%}{%- set _ = parts.append(d.by_src[s] ~ " " ~ l) -%}{%- endfor -%}
+        {{ parts|join(" · ") }}<br>{{ d.ranked|length }} Openings With {{ d.min_games }}+ Games Ranked</div></div>
     <div class="dash-tile"><div class="sub-label">Score vs Expected</div>
       <div class="dash-big {{ 'is-pos' if (d.overall_pp or 0) >= 0 else 'is-neg' }}">{{ pp(d.overall_pp) }}</div>
       <div class="dash-note">Above or Below What the Rating Gaps Predict</div></div>
@@ -149,7 +128,7 @@
         <div class="dash-actions">
           <a class="btn btn-ghost" href="/drill?line={{ r.family|urlencode }}&side={{ r.color }}">Drill It in Opening Trainer</a>
           <a class="btn btn-ghost" href="/puzzles?opening={{ r.family|urlencode }}">Puzzles From It</a>
-          {% if d.source != "castle" %}<a class="btn btn-ghost" href="/report/games?opening={{ r.family|urlencode }}&side={{ r.color }}">See the Games</a>{% endif %}
+          {% if d.source != "castle" %}<a class="btn btn-ghost" href="/report/games?opening={{ r.family|urlencode }}&side={{ r.color }}{{ '&site=' ~ d.source if d.source in ('lichess', 'chesscom') }}">See the Games</a>{% endif %}
           {% if r.due_spots %}<a class="btn btn-ghost" href="#weak-spots">{{ r.due_spots }} Weak Spot{{ '' if r.due_spots == 1 else 's' }} Due</a>{% endif %}
         </div>
       </div>

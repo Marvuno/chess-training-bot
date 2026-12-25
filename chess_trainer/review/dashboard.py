@@ -6,8 +6,11 @@ rating gaps predicted (Elo formula), so beating weaker players doesn't inflate a
 opening. "Points lost" = (expected - score) summed over the games, so an opening
 you play often and slightly under-perform in can outrank a rare disaster.
 
-Sources: your imported Lichess games (vs humans, default) and/or your games vs
-Castle (training_log). An opening = family (the part before ":") x your colour.
+Sources (``source``): "online" (default) = your imported Lichess + Chess.com games
+vs humans; "lichess"; "chesscom"; "castle" = your games vs Castle (training_log);
+"all" = everything. Score vs expected compares each game with its own rating gap,
+so games from both sites (different rating scales) can be pooled here.
+An opening = family (the part before ":") x your colour.
 """
 from __future__ import annotations
 
@@ -39,14 +42,17 @@ def _ts(g: dict) -> float:
 def _games(source: str) -> List[dict]:
     """Normalised games: family, color, score, expected, accuracy{phase}, book_exit, ts, source."""
     out = []
-    if source in ("lichess", "all"):
+    if source in ("online", "lichess", "chesscom", "all"):
         from chess_trainer.review import lichess_import as li
         for g in li.load_store().get("games", {}).values():
             if g.get("score") is None:
                 continue
+            site = li.site_of(g)
+            if source in ("lichess", "chesscom") and site != source:
+                continue
             out.append({"family": g.get("family") or _family(g.get("opening")), "color": g.get("color"),
                         "score": g["score"], "expected": g.get("expected"), "accuracy": g.get("accuracy") or {},
-                        "book_exit": g.get("book_exit"), "ts": _ts(g), "src": "lichess"})
+                        "book_exit": g.get("book_exit"), "ts": _ts(g), "src": site})
     if source in ("castle", "all"):
         from chess_trainer.training import training_log
         for g in training_log.load().get("games", []):
@@ -116,8 +122,11 @@ def _trend(games: List[dict], months: int = 12) -> List[dict]:
     return out
 
 
-def build(source: str = "lichess") -> dict:
-    source = source if source in ("lichess", "castle", "all") else "lichess"
+SOURCES = ("online", "lichess", "chesscom", "castle", "all")
+
+
+def build(source: str = "online") -> dict:
+    source = source if source in SOURCES else "online"
     games = _games(source)
     now = time.time()
     groups: Dict[tuple, List[dict]] = defaultdict(list)
@@ -163,4 +172,5 @@ def build(source: str = "lichess") -> dict:
         "trend": _trend(games),
         "due_total": sum(due.values()),
         "unranked": sum(1 for r in rows if not r["ranked"]),
+        "by_src": {s: sum(1 for g in games if g["src"] == s) for s in ("lichess", "chesscom", "castle")},
     }

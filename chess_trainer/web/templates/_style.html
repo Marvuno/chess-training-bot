@@ -209,6 +209,47 @@
     table.rc th.sortable:hover { color: var(--color-neutral-200); }
     table.rc th[data-dir="asc"]::after { content: " \25B2"; font-size: 0.7em; }
     table.rc th[data-dir="desc"]::after { content: " \25BC"; font-size: 0.7em; }
+    .pill-site { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+    .pill-site.pill-lichess { background: rgba(214, 211, 204, 0.10); color: var(--color-neutral-200); }
+    .pill-site.pill-chesscom { background: rgba(129, 182, 76, 0.16); color: #b9d99a; }
+    .pill-site.pill-castle { background: rgba(196, 164, 104, 0.16); color: var(--brass-light); }
+    /* Competitor Analysis */
+    .scout-grid { display: grid; grid-template-columns: minmax(340px, 1fr) 1.2fr; gap: 16px; align-items: start; }
+    .acc-row { display: grid; grid-template-columns: 130px 1fr auto auto; gap: 8px; align-items: center; margin-bottom: 6px; }
+    .acc-flag { font-size: 12.5px; color: var(--color-neutral-500); }
+    .acc-flag.is-ok { color: #9fd0a8; }
+    .acc-flag.is-warn { color: #e8b86a; }
+    .acc-flag.is-bad { color: #f1a3a9; font-weight: 600; }
+    .acc-line { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 14.5px; }
+    .scout-error { background: rgba(241, 163, 169, 0.1); color: #f1a3a9; border-radius: var(--radius-md); padding: 10px 14px; font-size: 14.5px; }
+    .scout-list { display: grid; gap: 10px; }
+    .scout-card { display: block; padding: 12px 14px; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--color-divider); text-decoration: none; color: inherit; }
+    .scout-card:hover { box-shadow: inset 0 0 0 1px var(--brass-light); }
+    .scout-card-name { font-family: var(--font-heading); font-size: 19px; color: var(--color-neutral-200); }
+    .scout-card-accs { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; align-items: center; }
+    .scout-run { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 18px; align-items: start; }
+    .scout-run p { font-size: 13px; margin: 6px 0 0; }
+    .scout-manage { margin-top: 14px; }
+    .scout-manage summary { cursor: pointer; color: var(--brass-light); font-size: 14px; }
+    .scout-manage-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; margin-top: 10px; }
+    .scout-summary { margin: 0; padding-left: 20px; font-size: 15.5px; line-height: 1.6; max-width: 90ch; }
+    .steer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 900px) { .steer-grid { grid-template-columns: 1fr; } }
+    .plan { padding: 8px 0 10px; border-bottom: 1px solid var(--color-divider); }
+    .plan .btn { font-size: 13px; padding: 3px 10px; margin-top: 6px; text-decoration: none; }
+    .plan-line { font-size: 15.5px; line-height: 1.7; margin: 2px 0 4px; }
+    .plan-line .you { color: var(--color-neutral-100); }
+    .plan-line .them { color: var(--color-neutral-400); }
+    .plan-line sub { font-size: 11px; color: var(--color-neutral-500); margin-left: 1px; vertical-align: baseline; position: relative; top: 2px; }
+    .plan-more summary { cursor: pointer; color: var(--brass-light); font-size: 13.5px; margin: 10px 0 4px; }
+    .steer { padding: 8px 0 10px; border-bottom: 1px solid var(--color-divider); }
+    .steer .btn { font-size: 13px; padding: 3px 10px; margin-top: 6px; text-decoration: none; }
+    .tree-l1 { margin: 10px 0 2px; font-size: 14.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .tree-l2 { margin: 2px 0 2px 70px; font-size: 13.5px; color: var(--color-neutral-300); }
+    .share { display: inline-block; width: 60px; height: 8px; border-radius: 4px; background: rgba(214, 211, 204, 0.07); overflow: hidden; }
+    .share i { display: block; height: 100%; background: var(--pos, #5aa0d8); border-radius: 4px; }
+    .low-tag { font-size: 11px; color: #e8b86a; border: 1px solid rgba(232, 184, 106, 0.4); border-radius: 999px; padding: 0 6px; margin-left: 4px; white-space: nowrap; }
+    @media (max-width: 900px) { .scout-grid, .scout-run, .scout-manage-grid { grid-template-columns: 1fr; } }
     .engine-filter { display: flex; gap: 8px; margin: 4px 0 12px; flex-wrap: wrap; }
     .engine-filter .pill { text-decoration: none; padding: 4px 12px; }
     .engine-filter .pill.is-on { color: var(--brass-light); box-shadow: inset 0 0 0 1px rgba(184, 155, 98, 0.55); background: rgba(184, 155, 98, 0.12); }

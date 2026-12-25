@@ -405,6 +405,16 @@ def play_game(game_id, bot_profile: BotProfile):
                              f"{tournament.WINS_NEEDED} Wins. Championship Rules: No Coach, No Commands. Good Luck!")
             except Exception:
                 pass
+        # Competitor Analysis rehearsal: Castle plays the scouted player's opening moves
+        try:
+            from chess_trainer.review import scout
+            rehearsal = None if tinfo else scout.rehearsal_for(game_id)
+        except Exception as e:
+            print(f"[scout] rehearsal lookup failed: {e}")
+            rehearsal = None
+        rehearsal_lines = (rehearsal["lines"]["white" if bot_profile.our_color == chess.WHITE else "black"]
+                           if rehearsal else [])
+        rehearsal_state = {"left": not rehearsal_lines}
         start_moves = start.get("state", {}).get("moves", "").split()
         # When the bot is Black and the game hasn't started, wait for your first
         # move so the opening it picks actually fits it.
@@ -419,7 +429,10 @@ def play_game(game_id, bot_profile: BotProfile):
             print(f"Game opening ({line['kind']}): {line['name'] or 'custom line'} "
                   f"{game_line.line_san(line['path'], 99)}")
 
-        if not defer_line:
+        if rehearsal:
+            defer_line = False  # their own repertoire replaces the day's opening line
+            print(f"[scout] rehearsal: playing like {rehearsal['name']} ({len(rehearsal_lines)} games with this colour)")
+        elif not defer_line:
             pick_line(start_moves)
         user_color = not bot_profile.our_color
         user_color_name = "white" if user_color == chess.WHITE else "black"
@@ -488,6 +501,9 @@ def play_game(game_id, bot_profile: BotProfile):
 
         if not defer_line:
             announce_line()
+        if rehearsal and coach_.enabled:
+            coach_.say(f"Rehearsal: {BOT_NAME} Plays {rehearsal['name']}'s Openings, Picked by How Often They "
+                       f"Chose Them ({len(rehearsal_lines)} Games With This Colour), Then Plays Normally.")
 
         sideline_info = {"used": None}
         draw_state = {"level_streak": 0, "last_offer": None, "handled_ply": None, "lost_streak": 0, "resigned": False}
@@ -628,9 +644,20 @@ def play_game(game_id, bot_profile: BotProfile):
                 return  # already moved from this position
             if draw_state["resigned"] or maybe_resign(board):
                 return
-            chosen = lichess_openings_explorer.get_book_move(board, bot_profile)
-            source = "book"
-            if (chosen and getattr(bot_profile, "sideline", False) and not sideline_info["used"]
+            chosen, source = None, "book"
+            if not rehearsal_state["left"]:
+                chosen = scout.rehearsal_move(rehearsal_lines, [m.uci() for m in board.move_stack])
+                if chosen:
+                    source = "rehearsal"
+                else:
+                    rehearsal_state["left"] = True
+                    if coach_.enabled:
+                        coach_.say(f"{rehearsal['name']} Never Reached This Position in Their Games - "
+                                   f"{BOT_NAME} Plays Normally From Move {board.fullmove_number}.")
+            if not chosen:
+                chosen = lichess_openings_explorer.get_book_move(board, bot_profile)
+                source = "book"
+            if (chosen and source == "book" and getattr(bot_profile, "sideline", False) and not sideline_info["used"]
                     and not getattr(bot_profile, "main_line_only", False)
                     and random.random() < (getattr(bot_profile, "sideline_chance", None) or SIDELINE_CHANCE)):
                 alt = pick_sideline(board, chosen, coach_, bot_profile)
@@ -810,6 +837,7 @@ def play_game(game_id, bot_profile: BotProfile):
                     "bot_rating_after": rating_after,
                     "tournament": ({"id": tinfo["id"], "label": tinfo["label"], "number": tinfo["number"],
                                     "style": tinfo["style"]} if tinfo else None),
+                    "rehearsal": ({"id": rehearsal["pid"], "name": rehearsal["name"]} if rehearsal else None),
                     # rating before the game = the bot's estimate of your strength
                     "expected": round(analysis_stats.expected_score(base_rating, played_at), 3),
                     "eval12": coach_.eval_at_ply(24),
