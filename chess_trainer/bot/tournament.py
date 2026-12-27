@@ -6,7 +6,8 @@ Rules
   * First to WINS_NEEDED (3) wins; draws are recorded but don't count.
   * Time control TOURNAMENT_CLOCK (30+0); colours alternate each game
     (game 1 random).
-  * The bot's normal rating is used and keeps adjusting after every game.
+  * The bot plays LEVEL_UP (default 50) above its normal rating; the rating keeps adjusting
+    after every game against the level it actually played at.
   * Serious rules: no in-game coach, no --best / --help, no Drill mode.
   * Aborted games (and games ended before both sides moved) never count.
   * One active tournament at a time; it can be paused and resumed freely.
@@ -15,7 +16,8 @@ Styles (chosen at the start)
   standard    most-played master moves; a popular opening each game
   drilled     targets your weak openings / weak spots, one tested sideline a game
   fixed       always the opening you chose; normal play once you leave the book
-  aggressive  gambits and sharp lines; forcing moves when they cost almost nothing
+  aggressive  gambits and sharp lines; swaps its normal move for a trap when, given how you're
+              likely to reply, the trap does better (at most ~1.5 pawns worse, never much better)
 
 Storage: data/tournaments.json  {"next_id", "active", "finished": [...]}
 """
@@ -34,6 +36,12 @@ STORE = data_path("tournaments.json", "TOURNAMENTS_FILE")
 WINS_NEEDED = int(os.getenv("TOURNAMENT_WINS", "3"))
 CLOCK_MINUTES = float(os.getenv("TOURNAMENT_CLOCK_MINUTES", "30"))
 CLOCK_INCREMENT = int(os.getenv("TOURNAMENT_CLOCK_INCREMENT", "0"))
+# Championship games: the bot plays this many points above its rating (both Stockfish and Maia).
+# Its rating still updates fairly: the result is scored against the level it actually played at.
+try:
+    LEVEL_UP = int(os.getenv("TOURNAMENT_LEVEL_UP", "50"))
+except ValueError:
+    LEVEL_UP = 50
 
 STYLES = {
     "standard": {"name": "Standard",
@@ -45,8 +53,8 @@ STYLES = {
               "blurb": "Plays the One Opening You Choose, Every Game, With Both Colours. Normal Play Once You "
                        "Leave the Book."},
     "aggressive": {"name": "Aggressive",
-                   "blurb": "Loves Gambits and Sharp Lines, and Prefers Checks, Captures and Attacks When They "
-                            "Cost Almost Nothing."},
+                   "blurb": "Loves Gambits and Sharp Lines, and Sets Traps: Sometimes Plays a Riskier Move That "
+                            "Is More Likely to Make You Go Wrong. Same Strength as the Other Styles."},
 }
 
 _LOCK = threading.Lock()

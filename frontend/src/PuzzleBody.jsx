@@ -321,7 +321,7 @@ export default function PuzzleBody({ initial }) {
                 <div className="board">
                   {ranks.map((r, ri) => files.map((f, fi) => {
                     const sq = f + r;
-                    const light = (FILES.indexOf(f) + r) % 2 === 1;
+                    const light = (FILES.indexOf(f) + r) % 2 === 0;  // a1 is dark, h1 light
                     const piece = pieces[sq];
                     const isLast = last && (last[0] === sq || last[1] === sq);
                     const isSel = sel === sq;

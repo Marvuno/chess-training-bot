@@ -1,0 +1,286 @@
+{# Deeper Report Card sections (data: review/insights.py as `ins`). Imported with context. #}
+{% macro ppv(v) -%}{% if v is none %}—{% else %}<b class="{{ 'is-pos' if v > 0 else ('is-neg' if v < 0 else '') }}">{{ '%+d' % v }}%</b>{% endif %}{%- endmacro %}
+
+{% set VERDICT = {1: "Much Worse", 2: "Worse", 3: "Slightly Worse", 4: "About the Same", 5: "Slightly Better", 6: "Better", 7: "Much Better"} %}
+{% set SPEEDV = {1: "Much Slower", 2: "Slower", 3: "Slightly Slower", 4: "About the Same", 5: "Slightly Faster", 6: "Faster", 7: "Much Faster"} %}
+
+{% macro catch_up(mg, needs) -%}
+  {% if needs %}
+  <section class="panel catchup">
+    <div>
+      <b>{{ needs }} older game{{ ' is' if needs == 1 else 's are' }} missing full details</b>, which most sections below need.
+      The catch-up runs once in the background (about {{ catch_minutes }} min) and can be stopped and resumed.
+    </div>
+    <form method="post" action="/import?site=catchup" style="margin:0">
+      <button class="btn" type="submit" {% if mg.state.running %}disabled{% endif %}>Catch Up Older Games</button>
+    </form>
+  </section>
+  {% endif %}
+{%- endmacro %}
+
+{% macro skills(ins) -%}
+  {% if ins.skills %}
+  <section class="panel anchor dash" id="skills">
+    <div class="panel-head"><h2 class="panel-title">Skills vs Your Peers</h2>
+      <span class="dash-note">Your peers are the opponents in these games who were rated within {{ peer_gap }} of you. Hover over a bar to see the numbers.</span></div>
+    <div class="sk-cards" style="grid-template-columns: repeat({{ ins.skills|length }}, minmax(0, 1fr))">
+      {% for c in ins.skills %}
+      <div class="sk-card">
+        <div class="sk-head"><b>{{ c.speed|title }}</b> <span>{{ c.games }} Games &middot; {{ c.share }}% of Your Games</span></div>
+        <div class="sk-sub">Your Average Rating {{ c.rating }} &middot; Peers {{ c.peer_lo }} to {{ c.peer_hi }}</div>
+        {% for m in c.measures %}
+          {% if loop.first or m.group != c.measures[loop.index0 - 1].group %}<div class="sk-group">{{ m.group }}</div>{% endif %}
+          {% set lvl = m.bar %}
+          {% set kind = 'neu' if m.neutral or lvl == 4 else ('good' if lvl and lvl > 4 else 'bad') %}
+          <div class="sk-m" title="{{ m.help }} Based on {{ m.you_n }} cases for you and {{ m.peers_n }} for your peers.">
+            <div class="sk-label"><span>{{ m.label }}</span>
+              <span class="sk-val">{% if m.you is not none %}{% if m.key == 'opening' %}You {{ '%+.2f' % m.you }} &middot; Peers {{ '%+.2f' % m.peers }}{% else %}You {{ m.you }}{{ m.unit }} &middot; Peers {{ m.peers }}{{ m.unit }}{% endif %}{% endif %}</span></div>
+            <div class="sk-bar" role="img" aria-label="{{ m.label }}: {{ (SPEEDV if m.neutral else VERDICT)[lvl] if lvl else 'Not Enough Games' }}">
+              {% for i in range(1, 8) %}<i class="{{ kind if lvl and i <= lvl else '' }}"></i>{% endfor %}
+            </div>
+            <div class="sk-verdict {{ kind if lvl else '' }}">{% if lvl %}{{ (SPEEDV if m.neutral else VERDICT)[lvl] }}{% else %}Not Enough Games{% endif %}</div>
+          </div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+    <p class="dash-note" style="margin-top:10px">Four segments = level with your peers. For Speed, more just means faster.</p>
+  </section>
+  {% endif %}
+{%- endmacro %}
+
+{% macro phase_bar(title, data, names, sentence) -%}
+  {% set colors = {"opening": "#5aa0d8", "middlegame": "#d0743a", "endgame": "#a99cc9", "none": "#77736c"} %}
+  <div class="dec-row">
+    <div class="dec-title"><b>{{ title }}</b> <span class="dash-note">{{ data.total }} Games</span></div>
+    {% if data.total %}
+    <div class="lossbar" role="img" aria-label="{{ title }} by phase">
+      {% for p in data.parts if p.games %}<span style="width:{{ p.pct }}%;background:{{ colors[p.phase] }}" title="{{ names[p.phase] }}: {{ p.games }} Games ({{ p.pct }}%)">{{ (p.pct ~ '%') if p.pct >= 6 else '' }}</span>{% endfor %}
+    </div>
+    <div class="losskey">{% for p in data.parts %}<span><i style="background:{{ colors[p.phase] }}"></i>{{ names[p.phase] }}: {{ p.games }}</span>{% endfor %}</div>
+    {% if sentence %}<p class="dash-note" style="margin:6px 0 0">{{ sentence }}</p>{% endif %}
+    {% else %}<p class="empty-note">No games for these filters.</p>{% endif %}
+  </div>
+{%- endmacro %}
+
+{% macro decided(d, ins) -%}
+  <section class="panel anchor dash" id="losses">
+    <div class="panel-head"><h2 class="panel-title">Where Your Games Are Decided</h2></div>
+    {% set W = ins.wins %}
+    {% set L = d.losses %}
+    {% set pname = {"opening": "Opening", "middlegame": "Middlegame", "endgame": "Endgame"} %}
+    <div class="dec-grid">
+      {% if W %}
+        {% set wt = W.parts|sort(attribute="games", reverse=True)|first %}
+        {{ phase_bar("Where Your Wins Go Right", W,
+             {"opening": "Opening", "middlegame": "Middlegame", "endgame": "Endgame", "none": "Never Clearly Ahead"},
+             "") }}
+      {% elif not ins.real %}
+        <div class="dec-row"><b>Where Your Wins Go Right</b><p class="empty-note">This isn't available for games against {{ bot_name }}, because they don't have an eval for every move.</p></div>
+      {% else %}
+        <div class="dec-row"><b>Where Your Wins Go Right</b><p class="empty-note">This needs full game details. Use Catch Up Older Games at the top of the page.</p></div>
+      {% endif %}
+      {% if L.total %}
+        {% set lt = L.parts|sort(attribute="games", reverse=True)|first %}
+        {% if L.rule == "eval" %}
+          {{ phase_bar("Where Your Losses Go Wrong", L,
+               {"opening": "Opening", "middlegame": "Middlegame", "endgame": "Endgame", "none": "Never Clearly Behind"},
+               "") }}
+        {% else %}
+          {{ phase_bar("Where Your Losses Go Wrong", L,
+               {"opening": "Opening", "middlegame": "Middlegame", "endgame": "Endgame", "none": "No Clear Mistake"},
+               "Simpler rule until the catch-up runs.") }}
+        {% endif %}
+      {% else %}
+        <div class="dec-row"><b>Where Your Losses Go Wrong</b><p class="empty-note">No losses for these filters.</p></div>
+      {% endif %}
+    </div>
+    <p class="dash-note" style="margin-top:10px">The phase where you last became clearly winning (+2) or losing (−2).</p>
+  </section>
+{%- endmacro %}
+
+{% macro vs_opponents(ins) -%}
+  {% if ins.phases %}
+  <section class="panel anchor dash" id="phases">
+    <h2 class="panel-title">You vs Your Opponents by Phase</h2>
+    <table class="rc">
+      <thead><tr><th>Phase</th><th class="cmp">Your Accuracy</th><th class="cmp">Their Accuracy</th><th>Compared</th>
+        <th class="cmp">Your Mistakes per Game</th><th class="cmp">Theirs</th></tr></thead>
+      <tbody>
+      {% for r in ins.phases %}
+        {% set lvl = r.acc.bar %}
+        <tr><td>{{ r.phase|title }}</td><td class="cmp">{{ r.acc.you }}%</td><td class="cmp">{{ r.acc.peers }}%</td>
+          <td><span class="sk-verdict {{ 'neu' if lvl == 4 else ('good' if lvl and lvl > 4 else 'bad') if lvl else '' }}">{{ VERDICT[lvl] if lvl else 'Not Enough Games' }}</span></td>
+          <td class="cmp {{ 'is-neg' if r.err_you > r.err_them + 0.05 else ('is-pos' if r.err_you < r.err_them - 0.05 else '') }}">{{ r.err_you }}</td><td class="cmp">{{ r.err_them }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="dash-note" style="margin-top:8px">Mistakes here include blunders.</p>
+  </section>
+  {% endif %}
+{%- endmacro %}
+
+{% macro causes(ins) -%}
+  {% set C = ins.causes %}
+  {% if C %}
+  <section class="panel anchor dash" id="mistakes">
+    <div class="panel-head"><h2 class="panel-title">Why Your Mistakes Happen</h2>
+      <span class="dash-note">{{ C.per_game }} mistakes per game. Hover a cause for what it means.</span></div>
+    {% if C.total %}
+    <table class="rc cause-table">
+      <thead><tr><th>Cause</th><th>Share of Your Mistakes</th><th class="cmp">You per Game</th><th class="cmp">Opponents</th><th>Compared</th><th>Latest Examples</th></tr></thead>
+      <tbody>
+      {% for r in C.rows %}
+        {% set lvl = r.bar %}
+        <tr title="{{ r.means }}">
+          <td><span class="hover-help">{{ r.name }}</span></td>
+          <td><div class="cause-bar"><i style="width:{{ [r.pct * 2.2, 1]|max }}%"></i><span>{{ r.pct }}%</span></div></td>
+          <td class="cmp">{{ r.you }}</td><td class="cmp">{{ r.them }}</td>
+          <td><span class="sk-verdict {{ 'neu' if lvl == 4 else ('good' if lvl and lvl > 4 else 'bad') if lvl else '' }}">{{ VERDICT[lvl] if lvl else 'Not Enough Games' }}</span></td>
+          <td class="cause-ex">{% for e in r.examples %}<a href="/review/{{ e.id }}#ply={{ e.ply }}" title="{{ e.opening }}">{{ e.date }}</a>{% else %}<span class="muted">—</span>{% endfor %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if C.hung %}
+    <p style="margin:10px 0 0">{{ C.hung_pct }}% of your mistakes left a piece hanging{% if C.thr %}, and {{ C.thr_pct }}% of those were already under attack{% endif %}.</p>
+    {% endif %}
+    <p class="dash-note" style="margin-top:6px">One cause per mistake, checked top to bottom.{% if not C.hard_checked %} Hard Position needs the catch-up.{% endif %}</p>
+    {% else %}<p class="empty-note">No mistakes found for these filters.</p>{% endif %}
+  </section>
+  {% endif %}
+{%- endmacro %}
+
+{% macro thrown(ins) -%}
+  {% if ins.thrown %}
+  {% set T = ins.thrown %}
+  <section class="panel anchor dash" id="thrown">
+    <div class="panel-head"><h2 class="panel-title">Thrown Games</h2>
+      {% if T.count %}<span class="dash-note">+3 or better but not won: {{ T.count }} of {{ T.reached }} games ({{ T.pct }}%)</span>{% endif %}</div>
+    {% if T.count %}
+    <table class="rc">
+      <thead><tr><th>Date</th><th>Opening</th><th>You Play</th><th>Opponent</th><th class="cmp">Best Eval</th><th>Result</th><th></th></tr></thead>
+      <tbody>
+      {% for t in T.rows %}
+        <tr><td class="muted">{{ t.date }}</td><td>{{ t.opening }}</td><td>{{ t.color|title }}</td><td>{{ t.opponent or '—' }}</td>
+          <td class="cmp">+{{ t.best }}</td><td>{{ t.result }}</td>
+          <td style="white-space:nowrap"><a href="/review/{{ t.id }}{{ ('#ply=' ~ t.ply) if t.ply }}">See Where It Turned</a></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty-note">No thrown games for these filters. Nice.</p>{% endif %}
+  </section>
+  {% endif %}
+{%- endmacro %}
+
+{% macro clock(ins) -%}
+  {% if ins.fast %}
+  <section class="panel anchor dash" id="clock">
+    <div class="two-col">
+      <div>
+        <h2 class="panel-title">Quick Moves vs Slow Moves</h2>
+        {% set F = ins.fast %}
+        {% if F.fast_moves and F.slow_moves %}
+        <table class="rc">
+          <thead><tr><th>Mistakes per 100 Moves</th><th class="cmp">You</th><th class="cmp">Opponents</th><th>Compared</th></tr></thead>
+          <tbody>
+            {% for label, y, o, lvl in (("Quick Moves (Under 2 Seconds)", F.fast_rate, F.opp_fast_rate, F.fast_vs), ("Moves You Thought About", F.slow_rate, F.opp_slow_rate, F.slow_vs)) %}
+            <tr><td>{{ label }}</td><td class="cmp">{{ y }}</td><td class="cmp">{{ o if o is not none else '—' }}</td>
+              <td><span class="sk-verdict {{ 'neu' if lvl == 4 else ('good' if lvl and lvl > 4 else 'bad') if lvl else '' }}">{{ VERDICT[lvl] if lvl else 'Not Enough Moves' }}</span></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+
+        {% else %}<p class="empty-note">No clock times for these filters.</p>{% endif %}
+      </div>
+      <div>
+        <h2 class="panel-title">Clock Left at Move 15</h2>
+        {% set C = ins.clock15 %}
+        {% if C.games %}
+        <table class="rc">
+          <thead><tr><th>Opening</th><th class="num">Games</th><th class="cmp">You</th><th class="cmp">Opponents</th><th class="cmp">Gap</th></tr></thead>
+          <tbody>
+            <tr><td><b>All Openings</b></td><td class="num">{{ C.games }}</td><td class="cmp"><b>{{ C.you }}%</b></td><td class="cmp">{{ C.them }}%</td>
+              <td class="cmp">{{ ppv(C.you - C.them) }}</td></tr>
+          {% for r in C.rows %}
+            <tr><td>{{ r.opening }}</td><td class="num">{{ r.games }}</td><td class="cmp">{{ r.you }}%</td><td class="cmp">{{ r.them }}%</td>
+              <td class="cmp">{{ ppv(r.gap) }}</td></tr>
+          {% else %}<tr><td colspan="5" class="muted">No opening has 10 games with clock times yet.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+        <p class="dash-note" style="margin-top:6px">Share of your clock left. Openings where you use the most extra time.</p>
+        {% else %}<p class="empty-note">No clock times for these filters.</p>{% endif %}
+      </div>
+    </div>
+  </section>
+  {% endif %}
+{%- endmacro %}
+
+{% macro habit_table(title, rows) -%}
+  {% set ok = rows|selectattr("enough")|list %}
+  <div>
+    <h3 class="sub-title">{{ title }}</h3>
+    <table class="rc">
+      <thead><tr><th></th><th class="num">Games</th><th class="cmp">Score vs Expected</th></tr></thead>
+      <tbody>
+      {% for r in rows %}<tr><td>{{ r.label }}</td><td class="num">{{ r.games }}</td>
+        <td class="cmp">{% if r.enough %}{{ ppv(r.pp) }}{% else %}<span class="muted" title="Fewer than 30 games.">{{ ('%+d' % r.pp ~ '%') if r.pp is not none else '—' }}</span>{% endif %}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+{%- endmacro %}
+
+{% macro habits(ins) -%}
+  {% if ins.habits and ins.real %}
+  {% set H = ins.habits %}
+  <section class="panel anchor dash" id="habits">
+    <div class="panel-head"><h2 class="panel-title">Playing Habits</h2>
+</div>
+    <div class="three-col">
+      {{ habit_table("After Your Last Result", H.after) }}
+      {{ habit_table("Game Number in a Sitting", H.sitting) }}
+      {{ habit_table("Opponent Strength", H.vs) }}
+    </div>
+
+    <p class="dash-note" style="margin-top:6px">A sitting = games under 30 minutes apart. Grey rows have under 30 games.</p>
+  </section>
+  {% endif %}
+{%- endmacro %}
+
+{% macro eg_table(title, rows) -%}
+  <div>
+    <h3 class="sub-title">{{ title }}</h3>
+    <table class="rc">
+      <thead><tr><th>Endgame</th><th class="num">Games</th>
+        <th class="cmp" title="Points you actually got: a win is 100%, a draw 50%, a loss 0%.">You Scored</th>
+        <th class="cmp" title="Points the engine expected you to get, judging by the position when the endgame started.">Engine Expected</th>
+        <th class="cmp" title="You Scored minus Engine Expected. Above zero means you did better than the position deserved.">Difference</th>
+        <th class="cmp" title="How often you won when the endgame started clearly in your favour (+2).">Won From +2</th>
+        <th class="cmp" title="How often you drew or won when the endgame started clearly against you (−2).">Held From −2</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr class="{{ '' if r.enough else 'muted' }}"><td title="{{ r.help }}"><span class="hover-help">{{ r.kind }}</span></td><td class="num">{{ r.games }}</td>
+          {% if r.enough %}
+          <td class="cmp">{{ r.score }}%</td><td class="cmp">{{ r.pos }}%</td><td class="cmp">{{ ppv(r.vs_pos) }}</td>
+          {% else %}<td class="cmp" colspan="3"><span title="Fewer than 10 games.">Too Few Games</span></td>{% endif %}
+          <td class="cmp" title="Out of {{ r.conv_n }} games.">{{ (r.conv ~ '%') if r.conv is not none else '—' }}</td>
+          <td class="cmp" title="Out of {{ r.save_n }} games.">{{ (r.save ~ '%') if r.save is not none else '—' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{%- endmacro %}
+
+{% macro endgames(ins) -%}
+  {% if ins.endgames %}
+  <section class="panel anchor dash" id="endgames">
+    <div class="panel-head"><h2 class="panel-title">Endgames</h2>
+      </div>
+    <div style="display:grid;gap:18px">
+      {% if ins.balance %}{{ eg_table("By Material Balance", ins.balance) }}{% endif %}
+      {{ eg_table("By the Pieces Left", ins.endgames) }}
+    </div>
+    <p class="dash-note" style="margin-top:8px">Hover over an endgame or a heading for what it means.{% if not ins.balance %} The finer breakdown needs the catch-up.{% endif %}</p>
+  </section>
+  {% endif %}
+{%- endmacro %}

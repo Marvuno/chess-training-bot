@@ -4,7 +4,7 @@ A personal trainer for your opening repertoire. You pick the openings you want t
 
 - **Castle**, a Lichess bot, challenges you and plays those openings at a strength that matches yours.
 - A **chat coach** explains your mistakes during the game.
-- A **Opening Trainer** in your browser drills the moves until you know them.
+- **Opening Practice** in your browser gives you a short daily plan and drills the moves until you know them.
 - A **report card** shows which openings need work, using your bot games and your real Lichess and Chess.com games.
 - **Competitor Analysis** scouts another player's public games for weak openings and habits, and Castle can rehearse their openings with you.
 - **Puzzles** turn your own mistakes into "find the move" exercises that come back until you know them.
@@ -120,7 +120,7 @@ After the opening, Castle picks its moves with one of two engines. Choose under 
 | Rating scale | The engine's own scale (not comparable with Lichess) | The Lichess scale; starts at your Lichess rating |
 | Needs | Included | A separate install (see **Optional: Maia-3** below) |
 
-Each engine keeps **its own rating**, shown at the top right of the Play page (hover for the "±"). Openings, Opening Trainer, Game Review, Puzzles, draws and resigning always use Stockfish.
+Each engine keeps **its own rating**, shown at the top right of the Play page (hover for the "±"). Openings, Opening Practice, Game Review, Puzzles, draws and resigning always use Stockfish.
 
 **How the ratings move:** the same way Lichess ratings do (Glicko-2, with Lichess's settings). Castle also tracks how sure it is of your level (the "±"). While it's unsure, each result moves the rating a lot; as you keep playing the steps shrink, to about ±6–9 per game. After a break the ± grows again, so it re-adapts faster. As on Lichess, a win with Black counts slightly more than a win with White, and a draw barely moves it.
 
@@ -133,9 +133,18 @@ Each engine keeps **its own rating**, shown at the top right of the Play page (h
 
 `maia3-env` and `maia3-src` are listed in `.gitignore`, so they are never uploaded to GitHub. Settings: `MAIA_MODEL` (`23m` default; `5m` lighter, `79m` most human-like).
 
-## 4. Opening Trainer (memorise lines)
+## 4. Opening Practice (memorise lines)
 
-Click **Opening Trainer** in the top menu, or go to http://localhost:8000/drill.
+Click **Opening Practice** in the top menu, or go to http://localhost:8000/drill.
+
+**Today's Opening Practice** (at the top) is a session of about 15 minutes, built from your games:
+1. **Clear Your Weak Spots** in the opening with the most weak spots due. **Start** opens the drill with that opening and colour, and turns on **Weak-Spot Focus**: the opponent heads for the positions you got wrong almost every move (instead of now and then).
+2. **Drill Your Biggest Leak:** the variation of the opening that costs you the most points vs expected (from the Report Card).
+3. **Solve Puzzles From Your Own Mistakes** (opens the Puzzles page), if any are due or new.
+
+Steps you've started get a tick for the rest of the day. **If You Have More Time** suggests a game vs Castle in your leak opening and reviewing your latest loss. **This Week** shows weak spots fixed this week, still due, and fixed in total. Change the length with `PRACTICE_MINUTES` in `.env`.
+
+To drill any line yourself:
 
 1. Pick an opening (your weak openings are listed first), your side, and how deep to drill (move 6 to 12).
 2. Choose who the opponent plays like:
@@ -158,8 +167,14 @@ Mistakes you make here become **weak spots**, just like in bot games.
 
 Click **Game Review** in the top menu, or go to http://localhost:8000/review. Pick any bot game (listed as e.g. "Castle (Stockfish)" or "Castle (Maia)", showing the engine Castle used) or imported Lichess game, or click **Review** next to a game on the Report Card.
 
-The app downloads the full game from Lichess and checks every move with Stockfish (10–20 seconds). You then get:
-- **A winning-chances graph** for the whole game, with the key moments marked. Click anywhere on it to jump there.
+The app downloads the full game and checks every move with Stockfish (20–60 seconds). The review works like Chess.com's, built around a large board:
+- **Every move, yours and your opponent's, gets one label**, drawn as a small badge on the corner of the piece that moved: Book, Best (star), Great (!: the only good move, found), Brilliant (!!: the best move, and it gives up a piece), Inaccuracy (?!), Mistake (?), Miss (x: you were winning, or they had just erred, and you let it go), Blunder (??). A move only ever gets one of these. Two extra badges can sit next to it: **Time Trouble** (played with under 10% of the clock or 15 s) and **Slow Slide** (part of a slow leak, see below). Moves that are fine but not the engine's top choice get no label.
+- **A green arrow** on the board shows the best move whenever the move played wasn't good enough.
+- **The whole review fits on one screen**, in three columns (on smaller screens the left column moves under the others):
+  - **Middle:** the board, both players' names, ratings and clocks above and below it, and the move buttons right under it, which never move: ⏮ ◀ ▶ ⏭, ▲ (previous key moment) and **Next Key Moment** ▼ (jumps to the next labelled mistake, miss, brilliant or great move). While a line is shown, ◀ ▶ step through the line and **Back to Game** returns.
+  - **Right:** the current move with its label and a short explanation (**Position Type**, **Engine Plan**, **Better** move with its line, and the coach's or engine's explanation), the buttons **Show Best Line** / **Show Best Move** / **Show What Happens** (they play the line on the board; its moves appear here and can be clicked), **More Detail** for the full facts, and the move list with the badges, which scrolls by itself.
+  - **Left:** the opening and result, both players' **Accuracy** and a count of each label, the winning-chances graph (labelled moves marked in their colour; click to jump), the coach's summary and Ask About This Position, and **Re-Analyse**.
+- **Link to a move:** add `#ply=34` to the review's address to open it at that move.
 - **Key Moments:** your blunders and mistakes, missed wins, moments where your opponent erred and you didn't punish it, and "only moves" you found. Only quiet only moves count: captures, recaptures, checks, getting out of check and moves in the middle of an exchange are skipped, because they are usually obvious. The biggest swing is marked as the **Turning Point**.
 - **For each moment (always shown first):** your winning chances before and after, what went wrong, and the better move and why.
 - **What kind of position it was, and the plan:** each moment is labelled with its position type when it matches a known pattern (isolated queen's pawn, hanging pawns, Carlsbad structure, closed or open centre, kings castled on opposite wings, or the endgame type: pawn, rook, minor-piece, opposite-coloured bishops, queen). You get the **Usual Plan** for that type, the key **imbalances** (bishop pair, outposts, passed pawns, open files, bad bishops, king safety), and the **Engine's Plan**: Stockfish's best line turned into steps (e.g. "pawn break 12.b4, then put the knight on the d5 outpost") instead of a list of moves. If the best play was on one wing and your move on the other, it says so.
@@ -173,7 +188,7 @@ The app downloads the full game from Lichess and checks every move with Stockfis
 
 Stockfish decides every move and evaluation; the AI only explains them. Any explanation that mentions a move Stockfish didn't show is hidden, and the engine explanation is shown instead. Without a key, everything works with the engine explanations only.
 
-The board shows arrows: green for the best move, red for your move, blue for theirs. Moves make a sound as you step forward (turn it off with **Move Sounds**), and an eval bar beside the board shows who is better. Use the ← → keys to step through the game. Each review is saved, so opening it again is instant. Reviews saved before this version show the position types and plans too; press **Re-Analyse** to also find Slow Slides.
+Moves make a sound as you step forward (turn it off with **Move Sounds**), and an eval bar beside the board shows who is better. Keys: ← → step through the game, ↑ ↓ jump between key moments, Home / End go to the start / end, Esc leaves a line. Each review is saved, so opening it again is instant. **Reviews saved before the move labels existed are re-analysed automatically the first time you open them** (about a minute each).
 
 ## 5b. Puzzles (your own mistakes)
 
@@ -196,13 +211,13 @@ Click **Championship** in the top menu. Choose an opponent style and press **Sta
 | **Standard** | The most-played master moves: a mainstream opening each game, by the book |
 | **Drilled** | Has studied you: aims for the openings and positions you handle worst (your weak spots and weakest Lichess openings), and tests you with a sound sideline nearly every game |
 | **Fixed Openings** | Always the one opening you choose, with both colours; normal play once you leave the book |
-| **Aggressive** | Gambits and sharp lines; prefers checks, captures and attacks when they cost almost nothing |
+| **Aggressive** | Gambits and sharp lines, and sets traps. Each move it first picks its normal move, then checks sharper tries (checks, captures, sacrifices, attacks on your king). It plays a trap when, given how you're likely to reply, the trap does better on average, even if it's objectively a little worse (up to about 1.5 pawns). It never plays a move much better than its normal one, so it's the same strength as the other styles, just trickier. With Maia installed it guesses your replies with Maia at your rating; without Maia it heads for positions where only one or two of your moves hold. |
 
 The rules:
 - First to **3 wins**; draws are recorded but don't count.
 - Every game is **30+0**, and **colours alternate**.
 - **No in-game coach and no chat commands**: championship games are for serious play.
-- The bot's rating keeps adjusting after every game, as usual.
+- **The bot plays a little above its rating** in championship games: +50 by default (`TOURNAMENT_LEVEL_UP` in `.env`), for both Stockfish and Maia. Its rating still adjusts fairly after every game, because each result is scored against the level it actually played at.
 - **Pause any time:** play one game today and the next one next week. Press **Play Next Game** whenever you're ready, or press Rematch on Lichess.
 - A game aborted before both sides moved doesn't count for anything.
 - Championship games are also saved with your normal bot games, marked "Championship #N, Game X (W-D-L)" on the Report Card, where W-D-L is your record right after that game.
@@ -212,43 +227,62 @@ Win a championship and a trophy goes into your **Trophy Cabinet**. Lost and aban
 
 ## 7. Weak spots
 
-Whenever you play the wrong move in a book position (in a bot game, in the Opening Trainer, or in your imported Lichess games), that position becomes a **weak spot**. The bot and the Opening Trainer then steer you back into those positions. After you get a weak spot right **3 times in a row**, it counts as mastered.
+Whenever you play the wrong move in a book position (in a bot game, in Opening Practice, or in your imported Lichess games), that position becomes a **weak spot**. The bot and Opening Practice then steer you back into those positions. After you get a weak spot right **3 times in a row**, it counts as mastered.
 
 ---
 
 ## 8. Report card
 Click **Report Card** in the top menu, or go to http://localhost:8000/report.
 
-A **Jump To** bar at the top stays in view while you scroll, with links to each section (At a Glance, My Lichess Games; Castle's Summary, By Opening, Weak Spots and Recent Games) and back to the top.
+The Report Card is like a teacher's report: it tells you where you stand and what your weak spots are. Practising happens in **Opening Practice**.
 
-**Your Openings at a Glance** (the dashboard at the top) answers "what should I work on?". It uses your online games (Lichess and Chess.com together) by default; the **Online Games / Lichess / Chess.com / Vs Castle / Everything** buttons switch the source. Pooling both sites is fair here: score vs expected compares each game with its own rating gap.
-- **Tiles:** games, your overall score vs expected, accuracy by phase, and weak spots due.
-- **Strongest and Weakest** openings as White and as Black, ranked by **score vs expected** (what you scored minus what the rating gaps predicted), so beating weaker players doesn't flatter an opening. Only openings with 10+ games are ranked.
-- **Biggest Leaks:** the openings that cost you the most points (how far below expected, times how often you play them). For each: your accuracy per phase compared with your average, the book exit, and a short "where it goes wrong" (opening preparation, a weak phase, or just results). Buttons: **Drill It in Opening Trainer** (opens the trainer with that opening and colour picked), **Puzzles From It** (puzzles from that opening only), **See the Games**, and its due weak spots.
-- **Every Ranked Opening:** a bar chart of score vs expected (blue above, orange below). Hover a bar for the numbers; **Show All** lists every ranked opening.
-- **Trend:** your score vs expected by month. Hollow points are months with under 10 games.
+**Filters** (top of the page) apply to every section:
+- **Games:** All Games, Real Games (Lichess + Chess.com), Lichess, Chess.com, or Vs Castle. Pooling is fair: score vs expected compares each game with its own rating gap.
+- **You Play** (Both / White / Black), **Period** (All Time, Last 12 Months, 90 Days, 30 Days) and **Speed** (bullet / blitz / rapid / classical).
 
-Click any **table heading** on the page to sort by that column (click again to reverse).
+**Catch Up Older Games (one time):** games imported before this version lack the eval after every move, the clock times and how each game ended. A box at the top offers **Catch Up Older Games**: it downloads them again (Lichess: one request; Chess.com: one request per month) and adds those details. Lichess games with Lichess's own analysis are quick; the rest are analysed by your Stockfish in the background (the box estimates how long; about 45 minutes for a few thousand games). It saves as it goes, so you can close the app and run it again later. New imports store the details automatically. The sections below that need them only use games that have them.
 
-- **Import Lichess Games:** downloads your blitz, rapid and classical games against humans and analyses them. The first import of a few thousand games takes a while. The black window shows progress, and you can keep training meanwhile.
-- **Import Chess.com Games** (needs `CHESSCOM_USERNAME` in `.env`): downloads your rated Chess.com games month by month (one request per month, sent one at a time, as Chess.com asks). Chess.com gives no move-by-move analysis, so your own Stockfish analyses every game: accuracy, mistakes and book exit are measured exactly as for Lichess games, openings get the same Lichess names (so "Italian Game" from either site is one opening), and mistakes become puzzles. Chess.com refreshes its data at most every 12 to 24 hours, so a game you just played may only show up the next day. Later imports only fetch new months. Only one import runs at a time.
-- **Where a game came from** is always shown: a **Lichess**, **Chess.com** or **Vs Castle** tag on the imported-games list and the Game Review list, and site filters on the Report Card, Game Review and Puzzles.
-- **Ratings:** your and your opponents' Chess.com ratings are kept as they are. Lichess and Chess.com ratings are different scales, so **Performance** is shown per site: a Performance line for each above the table, and two columns in it, **Performance (Lichess)** and **Performance (Chess.com)**, each with the number of games behind it in brackets, e.g. "1932 (587)". Score vs expected and accuracy combine both sites.
-- **Openings with fewer than 10 games** are hidden; click **View More** under the table to show them (and **Show Less** to hide them again).
-- **If games seem to be missing from a Chess.com import:** the message after the import says how many games were downloaded, how many are in your speeds, and how many were left out and why (other speeds such as bullet or daily, unrated games, chess variants, unreadable games). Each import also re-checks any month that wasn't fully imported before, so a run that stopped part-way is finished next time.
-- **Per opening**, for your real games (with a White/Black filter) and separately for your bot games, the report shows:
+**Skills vs Your Peers** (like Lichess Tutor): one card per speed (with 30+ games). Peers = your opponents in the same games, rated within 100 of you (`PEER_GAP`), measured exactly the same way as you.
+- **Gameplay:** **Accuracy**; **Opening Preparation** (the eval after move 12 from your side, so who comes out of the opening better); **Tactical Awareness** (after the other side's mistake, how often the reply kept the advantage); **Blunder Rate** (blunders per 100 moves, lower is better); **Hard Positions** (mistakes per game in positions where only one or two moves held, lower is better, needs the catch-up); **Conversion** (when clearly winning, +2 or better, how often you won); **Resourcefulness** (when clearly losing, −2 or worse, how often you didn't lose).
+- **Time:** **Speed** (seconds per move; neutral, neither good nor bad), **Flagging Skills** (of games decided on time, how many you won) and **Clock Time Usage** (how often you got under 10% of your clock while still level or better; lower is better).
+- Each bar has 7 segments. 4 = about the same as your peers. It fills further (blue) or less (orange) only when the gap is bigger than luck alone would explain: the gap is measured in "margins" (how much it could move by chance with that many games). Under 30 cases shows no bar. Hover a bar for the numbers.
 
-  | Column | What it means |
-  |---|---|
-  | Performance | The rating you played at in that opening (for your online games: one column per site, games in brackets) |
-  | Score vs Expected | Real games only. How much better or worse you scored than the rating gaps predict. For bot games the report shows a plain **Score**, where 50% is par. |
-  | Book Exit | When the game left master theory, who left it, and the evaluation right after |
-  | Accuracy % | Calculated the same way as Lichess |
-- **Bot games** show the score, book exit and accuracy (no mistake/blunder counts: Castle's own errors make them misleading; use Game Review for that).
-- **Stockfish / Maia:** bot games from both engines are shown together, each tagged with the engine Castle used. The **All Games / Stockfish / Maia** buttons filter them. Ratings and Performance are always shown per engine, because the two use different scales.
-- **Weak Spots:** your current weak spots.
-- **Recent Games:** your last 15 bot games (**Show All** lists every one). Click **View** to open a game on Lichess, or **Delete** to remove a game from your records.
-- **View All Imported Games** opens a separate table of your Lichess games.
+**Your Openings at a Glance:**
+- **Tiles:** games, overall score vs expected, accuracy by phase, weak spots due, and **Last 30 Days** (score vs expected in the last 30 days compared with before: Improving, Slipping or About the Same).
+- **Strongest and Weakest** openings as White and as Black, ranked by **score vs expected** (what you scored minus what the rating gaps predicted). Only openings with 10+ games are ranked.
+- **Biggest Leaks:** the openings that cost you the most points. Each one shows accuracy by phase against your average, two small tables comparing this opening with your usual numbers as that colour (Opening: book exit move, how often you leave the book first, eval at book exit, eval after move 12, clock left at move 15; Rest of the Game: blunders per 100 moves, mistakes per game, Won From +2, Held From −2; blue = better than usual, orange = worse), the last 30 days, a small board with the most common position in it, its worst variation, See the Games, weak spots due, and Practise in Opening Practice.
+- **Are You Improving? Since Your First Game:** every month since your first game. Accuracy and mistakes per game are rolling 12-month averages (each point covers the 12 months up to it, so one odd month can't swing the line). This section ignores the Period filter; the other filters still apply. Score vs expected isn't charted over time: as you improve your rating rises, and so does what's expected, so it always drifts back to zero.
+
+**Where Your Games Are Decided:** two bars. **Where Your Wins Go Right** and **Where Your Losses Go Wrong** split your wins and losses by the phase of the move after which your eval last crossed into clearly winning (+2) or clearly losing (−2). Never Clearly Ahead / Behind = decided on the clock, by resignation in a level position, or a slow slide. (Before the catch-up, losses use the older rule: clearly worse after move 12, else the first phase with a mistake.)
+
+**You vs Your Opponents by Phase:** your accuracy and mistakes per game in the opening, middlegame and endgame next to your opponents' in the same games.
+
+**Why Your Mistakes Happen:** every mistake or blunder gets one cause, checked in this order: **Time Trouble** (under 10% of your clock or under 20 seconds), **Missed Their Mistake** (it came straight after theirs), **Hard Position** (only one or two moves held, checked by Stockfish), **Rushed** (under 2 seconds, or far quicker than your usual pace, in a position that wasn't forced), **Long Think, Still Wrong** (three times your usual time or more), **Relaxed When Winning** (+2 or better), **Already Worse** (−1 or below) and **Normal Situation**. For each cause you see its share of your mistakes, how many you make per game next to your opponents, and links to three recent examples in Game Review. A short tip covers your most common cause and the one that stands out most against your opponents. It also says how often a mistake left a piece hanging, and how often that piece was already under attack (a threat you didn't deal with). This needs the catch-up (it re-downloads your games for the full move list and runs a quick Stockfish check on the mistake positions only).
+
+**Thrown Games:** games where you reached +3 and didn't win, newest first, each linked to Game Review at your costliest move after that.
+
+**Quick Moves vs Slow Moves:** mistakes per 100 moves for quick moves (under 2 seconds) and moves you thought about, yours next to your opponents'. Quick moves always go wrong less often than slow ones (they're mostly easy moves), so the verdict compares you with your opponents, not the two rows with each other. **Clock Left at Move 15:** your share of the clock left vs your opponents', and the openings where you spend the most extra time.
+
+**Playing Habits:** score vs expected after a win / draw / loss, by game number in a sitting (games under 30 minutes apart), and against stronger / similar / weaker players. A habit is only called out when the gap is bigger than luck.
+
+**Endgames:** two tables, from your side, based on what was on the board when the endgame started. **By the Pieces Left:** King and Pawns, Rook vs Rook, Two Rooks Each, Knight vs Knight, Same- or Opposite-Coloured Bishops, Queen vs Queen, Your Knight vs Their Bishop (and the reverse), Rook + Knight vs Rook + Bishop (and the reverse), Rooks and Minor Pieces, Two Minor Pieces Each, Queens and Other Pieces, and Unequal Pieces (you're ahead, behind, or equal in value). **By Material Balance:** Up a Piece or the Exchange, Two Pawns Up or More, One Pawn Up, Level Material, One Pawn Down, Two Pawns Down or More, Down a Piece or the Exchange. Each row shows games, **You Scored** (a win counts 100%, a draw 50%, a loss 0%), **Engine Expected** (the score the engine's eval at the start of the endgame predicts, with Lichess's formula), the **Difference** (above zero means you played those endgames better than the position suggested), **Won From +2** (you started clearly winning: how often you won) and **Held From −2** (you started clearly losing: how often you drew or won). Hover over an endgame or a heading for what it means. Score vs expected isn't used here: it's based on ratings before the game, so being a piece up would always look good. The finer breakdown needs the catch-up.
+
+**All Openings:** one table for the filtered games. Columns: You Play, Games, Score vs Expected, Points vs Expected, Eval After Opening, Book Exit, Accuracy, Weak Spots Due. Tick **More Columns** for W/D/L, Performance (Lichess) and (Chess.com), mistakes per game, **Won From +2** and **Held From −2** (hover for the number of games) — remembered next time. All columns fit on screen without scrolling.
+- Click **▸** to open an opening's **variations** (each with 3+ games; the rest are grouped as Other Lines). Sorting keeps variations under their opening.
+- Openings with fewer than 10 games are hidden until you click **View More**.
+- **Ratings:** Lichess and Chess.com are different scales, so Performance is shown per site, with the number of games in brackets, e.g. "1932 (587)".
+- **Eval** is from your side: negative means you were worse.
+
+**Weak Spots:** grouped by opening and colour. Each spot shows a small board, the move you played, the book move, how often you missed it and when you last saw it. Groups show how many are due and how many you've fixed.
+
+**Recent Games:** all sources in one list, newest first, each with its source tag. Bot games also show the championship, rehearsal, drill and sideline tags and a **Delete** button. **Show All** lists every game.
+
+**Importing:** **Import Lichess Games** and **Import Chess.com Games** (needs `CHESSCOM_USERNAME` in `.env`) are at the top.
+- Lichess: your blitz, rapid and classical games against humans. The first import of a few thousand games takes a while; the black window shows progress.
+- Chess.com: rated games month by month (one request per month, one at a time). Your own Stockfish analyses every game the same way as Lichess games, openings get the same Lichess names, and mistakes become puzzles. Chess.com refreshes its data at most every 12 to 24 hours. Later imports only fetch new months, and any month not fully imported is re-checked. The message after an import says how many games were left out and why (other speeds, unrated games, variants).
+- Only one import runs at a time. **View All Imported Games** opens a table of your imported games.
+
+Click any **table heading** to sort by that column (click again to reverse).
 
 **Small samples:** with only a few games, Score vs Expected and Performance swing a lot from luck. Trust them after about 30 games in an opening.
 
@@ -264,7 +298,7 @@ Click **Competitor Analysis** in the top menu, or go to http://localhost:8000/co
 
 The player's page shows:
 - **Prep Sheet:** the main findings in plain words, then two boxes, **When You Play White** and **When You Play Black**. Each has:
-  - **Best Move Orders** (up to 3): the moves for you to play, given how they usually reply, that lead them into their worst results. A weak opening is only useful if you can get there, so this looks at their actual move choices: your moves are in bold, their replies show how often they play them. Each shows where it lands, how often they go along with the whole line, their expected score vs expected if you play it, what they score when they deviate, **Drill It in Opening Trainer**, and **See Their Games**. As Black, the plans start from their usual first moves ("If They Open 1.e4 (93% of Games)").
+  - **Best Move Orders** (up to 3): the moves for you to play, given how they usually reply, that lead them into their worst results. A weak opening is only useful if you can get there, so this looks at their actual move choices: your moves are in bold, their replies show how often they play them. Each shows where it lands, how often they go along with the whole line, their expected score vs expected if you play it, what they score when they deviate, **Drill It in Opening Practice**, and **See Their Games**. As Black, the plans start from their usual first moves ("If They Open 1.e4 (93% of Games)").
   - **Their Weakest Openings Overall** (folded away): weak lines they rarely allow, for reference.
   - **Avoid:** their 3 strongest openings for that colour.
   - Then **Rehearse vs Castle**: Castle plays this player's opening moves, picked by how often they chose each one, then plays normally from the first position they never reached. Rehearsal games are tagged on the Report Card.
@@ -337,12 +371,17 @@ Add any of these to `.env` only if you want to change the default.
 | `DRAW_ACCEPT_LOSING_CP` | -300 | ...or when it is this far behind (centipawns) |
 | `RESIGN` / `RESIGN_CP` / `RESIGN_MOVES` | on / -1000 / 3 | The bot resigns at this eval (centipawns, -1000 = -10) held for this many moves; `off` = never resigns |
 | `TOURNAMENT_WINS` / `TOURNAMENT_CLOCK_MINUTES` / `TOURNAMENT_CLOCK_INCREMENT` | 3 / 30 / 0 | Championship format: wins needed and time control |
+| `TOURNAMENT_LEVEL_UP` | 50 | Championship: the bot plays this many points above its rating |
+| `AGGRESSIVE_RISK` / `AGGRESSIVE_THINK` | 150 / 1.5 | Aggressive style: how many centipawns a trap may cost vs its normal move; seconds spent checking traps per move |
 | `DRAW_OFFER_MOVES` / `DRAW_OFFER_CP` | 10 / 25 | The bot offers a draw after this many level endgame moves (within ±0.25) |
 | `DRAW_QUIET_MOVES` / `DRAW_OFFER_GAP` | 10 / 20 | ...only after this many moves without a capture or pawn move, and waits this long after you decline |
 | `SIDELINE_CHANCE` | 0.12 | Bot games: chance per book move of a sideline (Sideline Mode) |
-| `DRILL_SIDELINE_CHANCE` | 0.25 | Opening Trainer: same, per opponent move |
+| `DRILL_SIDELINE_CHANCE` | 0.25 | Opening Practice: same, per opponent move |
 | `WEAK_SPOT_STEER` | 0.75 | Bot games: how often the bot steers to your weak spots |
-| `DRILL_WEAK_SPOT_STEER` | 0.30 | Opening Trainer: same |
+| `DRILL_WEAK_SPOT_STEER` | 0.30 | Opening Practice: same (Weak-Spot Focus uses 0.9) |
+| `PRACTICE_MINUTES` | 15 | Length of Today's Opening Practice |
+| `MISTAKE_CHECK_TIME` | 0.1 | Seconds Stockfish spends on each mistake position (to spot Hard Positions) |
+| `PEER_GAP` | 100 | Skills vs Your Peers: opponents within this many rating points count as peers |
 | `WEAK_SPOT_MASTERED` | 3 | Correct answers in a row to master a weak spot |
 | `BOOK_MAX_PLY` | 24 | How many half-moves the bot plays from the book |
 | `BOOK_VARIETY` | 0.5 | 0 = master frequencies, 1 = all book moves equally likely |
@@ -380,6 +419,6 @@ Add any of these to `.env` only if you want to change the default.
 
 ## Credits
 
-Built on the original chess-training-bot project (see `LICENSE`). Uses [Stockfish](https://stockfishchess.org) (GPL, in `engines/stockfish/`), [python-chess](https://python-chess.readthedocs.io), [berserk](https://github.com/lichess-org/berserk) and the Lichess API. Chess pieces: the Cburnett set by Colin M.L. Burnett (see `chess_trainer/web/static/pieces/README.txt`).
+Built on the original chess-training-bot project (see `LICENSE`). Uses [Stockfish](https://stockfishchess.org) (GPL, in `engines/stockfish/`), [python-chess](https://python-chess.readthedocs.io), [berserk](https://github.com/lichess-org/berserk) and the Lichess API. Chess pieces: the Fresca set by sadsnake1, as used on Lichess, under CC BY-NC-SA 4.0 (non-commercial use only; see `chess_trainer/web/static/pieces/README.txt`). Board colours follow Lichess's "wood" board.
 
 For developers and AI assistants, see **CLAUDE.md** for how the code is organised.

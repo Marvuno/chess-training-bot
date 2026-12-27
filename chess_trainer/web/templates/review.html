@@ -7,19 +7,10 @@
   <title>Game Review - {{ bot_name }}</title>
   {% include "_style.html" %}
 </head>
-<body>
-  <div class="shell">
+<body class="rv-page">
+  <div class="shell shell-wide">
     {% include "_nav.html" %}
-    <header class="masthead">
-      <div>
-        <div class="masthead-title">Game Review</div>
-        <div class="masthead-sub">The Moments That Decided Your Game, and How to Think About Them</div>
-      </div>
-      <div class="masthead-meta">
-        <a class="btn btn-ghost" href="/review" style="text-decoration:none">&larr; All Games</a>
-        <a class="btn btn-ghost" href="/" style="text-decoration:none">Setup</a>
-      </div>
-    </header>
+    <h1 class="sr-only">Game Review</h1>
     <script id="review-state" type="application/json">{{ {"id": game_id}|tojson }}</script>
     <div id="review-root"></div>
   </div>

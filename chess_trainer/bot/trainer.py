@@ -386,6 +386,7 @@ def play_game(game_id, bot_profile: BotProfile):
     engine = chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH)
     coach_ = None
     maia_eng = None
+    predict_eng = None   # Aggressive style: Maia at YOUR rating, to guess your replies
     try:
         stream = robust_stream_game_state(game_id)
 
@@ -452,14 +453,23 @@ def play_game(game_id, bot_profile: BotProfile):
 
         # Strength comes from the saved, self-calibrating rating for that engine (+ slider offset).
         base_rating = strength.current_rating(kind)
-        settings = strength.settings_for(base_rating + bot_profile.challenge, TIME_PER_MOVE)
+        # Championship: the bot plays a little above its rating (TOURNAMENT_LEVEL_UP, default +50)
+        level_up = tournament.LEVEL_UP if tinfo else 0
+        settings = strength.settings_for(base_rating + bot_profile.challenge + level_up, TIME_PER_MOVE)
         engine.configure({"Threads": 4})
         strength.configure_engine(engine, settings)
         played_at = settings.rating
         if kind == "maia":
-            played_at = strength._clamp(base_rating + bot_profile.challenge, "maia")
+            played_at = strength._clamp(base_rating + bot_profile.challenge + level_up, "maia")
             maia.configure(maia_eng, played_at, base_rating)
         engine_name = "Maia" if kind == "maia" else "Stockfish"
+        if getattr(bot_profile, "aggressive", False) and maia.available():
+            try:
+                predict_eng = maia.start()
+                maia.configure(predict_eng, base_rating if kind == "maia" else strength.current_rating("maia"), played_at)
+            except Exception as e:
+                print(f"[aggressive] Maia for reply guesses unavailable, using the only-move check: {e}")
+                predict_eng = None
         print(
             f"Playing as {'White' if bot_profile.our_color else 'Black'} vs {opponent}; "
             f"{engine_name} rating {base_rating}, playing at {played_at}"
@@ -666,19 +676,24 @@ def play_game(game_id, bot_profile: BotProfile):
                     chosen, source = alt, "sideline"
             if not chosen:
                 chosen = None
+                extra = []
                 if kind == "maia":
                     try:
+                        chosen = maia.choose_move(maia_eng, board)
                         if getattr(bot_profile, "aggressive", False):
-                            chosen = tournament_styles.aggressive_maia_move(
-                                maia.top_moves(maia_eng, board, 5), coach_._ensure_engine() or engine, board)
-                        chosen = chosen or maia.choose_move(maia_eng, board)
+                            extra = maia.top_moves(maia_eng, board, 5)   # other human-like tries
                     except Exception as e:
                         print(f"[maia] move failed, Stockfish moves instead: {e}")
                         chosen = None
-                elif getattr(bot_profile, "aggressive", False) and settings.limit_strength is not None \
-                        and settings.random_move_prob == 0:
-                    chosen = tournament_styles.aggressive_move(engine, board, settings.move_time)
                 chosen = chosen or strength.choose_move(engine, board, settings)
+                if getattr(bot_profile, "aggressive", False):
+                    # the normal move above sets the strength; a trap may replace it (never a much better move)
+                    try:
+                        predict = (lambda b: maia.top_moves(predict_eng, b, 5)) if predict_eng else None
+                        chosen = tournament_styles.trap_move(board, chosen, coach_._ensure_engine(), predict,
+                                                             extra) or chosen
+                    except Exception as e:
+                        print(f"[aggressive] trap check failed, normal move: {e}")
                 source = "engine"
                 if not sideline_info.get("engine_notified"):
                     sideline_info["engine_notified"] = True
@@ -868,7 +883,7 @@ def play_game(game_id, bot_profile: BotProfile):
     finally:
         if coach_ is not None:
             coach_.close()
-        for eng in (engine, maia_eng):
+        for eng in (engine, maia_eng, predict_eng):
             try:
                 if eng is not None:
                     eng.quit()

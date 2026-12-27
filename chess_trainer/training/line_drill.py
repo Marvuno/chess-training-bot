@@ -1,4 +1,4 @@
-"""Opening Trainer: drill an opening move by move, without playing a full game.
+"""Opening Practice: drill an opening move by move, without playing a full game.
 
 You play your side; every move is checked against the line:
   * before the opening is reached: its main move order;
@@ -292,10 +292,13 @@ def sideline_move(seq: List[str]) -> Tuple[Optional[str], str]:
 CLUB_MIN_SHARE = 0.03
 
 
-def _steer_to_weak_spot(seq: List[str], user_side: str) -> Optional[str]:
+WEAK_FOCUS_STEER = 0.9   # "+weak" sources (Opening Practice's weak-spot step): nearly always head for them
+
+
+def _steer_to_weak_spot(seq: List[str], user_side: str, chance: Optional[float] = None) -> Optional[str]:
     """Now and then (WEAK_STEER_DRILL) head for one of your due weak spots that
     lies down this line - one check per move, so lines still vary."""
-    if random.random() >= WEAK_STEER_DRILL:
+    if random.random() >= (WEAK_STEER_DRILL if chance is None else chance):
         return None
     k = len(seq)
     board = _board(seq)
@@ -337,7 +340,10 @@ def opponent_move(path: List[str], seq: List[str], user_side: str, offbeat: floa
                   source: str = "master") -> Tuple[Optional[str], str]:
     """(move, note). source='club': once the opening is reached, replies follow
     1800-2500 Lichess games. With ``offbeat`` > 0 (legacy), once per rep the
-    opponent may play an unusual move you then have to punish."""
+    opponent may play an unusual move you then have to punish.
+    A source ending in "+weak" (e.g. "master+weak") steers for your due weak spots almost every move."""
+    weak_focus = source.endswith("+weak")
+    source = source.split("+")[0]
     # only once the opponent has played at least one normal move in your line,
     # so an offbeat move is a curveball inside the opening, not a different opening
     # Sideline mode (offbeat > 0): only once the opening's own moves have been
@@ -350,7 +356,7 @@ def opponent_move(path: List[str], seq: List[str], user_side: str, offbeat: floa
             return u, note
     if len(seq) < len(path) and path[:len(seq)] == seq:
         return path[len(seq)], ""
-    steer = _steer_to_weak_spot(seq, user_side)
+    steer = _steer_to_weak_spot(seq, user_side, WEAK_FOCUS_STEER if weak_focus else None)
     if steer:
         return steer, ""
     if source == "club":
@@ -508,7 +514,7 @@ def start(target: str, side: str, plies: int, memorize: bool = False, offbeat: f
     if _finished(path, seq, plies):
         return _state(board, label, path, side, plies, "This Line Has No Moves for Your Side in the Book.", "done")
     msg = f"Your Move. {'Opponent Played ' + opp + '. ' if opp else ''}Play Your Main Line."
-    if source == "club":
+    if source.startswith("club"):
         try:
             from chess_trainer.openings import club_db
             ok = club_db.moves(path[:2] if len(path) >= 2 else path) is not None

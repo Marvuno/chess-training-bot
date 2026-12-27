@@ -1,4 +1,5 @@
 {% from "_report_macros.html" import acc4, err4, pawns %}
+{% import "_insights.html" as im with context %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -33,14 +34,89 @@
     .tbl-wrap { overflow-x: auto; }
     table.rc td.muted:first-child { white-space: nowrap; }
     .small-sample td { opacity: .45; }
-    #online-openings tr.small-sample { display: none; }
-    #online-openings.show-all tr.small-sample { display: table-row; }
+    /* All Openings: small rows and variations hidden until asked for */
+    #all-openings tr.small-sample { display: none; }
+    #all-openings.show-all tr.small-sample { display: table-row; }
+    #all-openings tr.var { display: none; }
+    #all-openings tr.var.open { display: table-row; }
+    #all-openings tr.var td:first-child { padding-left: 34px; color: var(--color-neutral-300); }
+    #all-openings tr.var td { font-size: 13.5px; background: rgba(236,226,204,0.02); }
+    #all-openings .col-more { display: none; }
+    #all-openings.more .col-more { display: table-cell; }
+    /* fit every column on screen, no sideways scroll: headings wrap, names wrap */
+    #all-openings th, #all-openings th.cmp, #all-openings th.num { white-space: normal; vertical-align: bottom; line-height: 1.25; }
+    #all-openings td:first-child { min-width: 170px; }
+    #all-openings.more { font-size: 13.5px; }
+    #all-openings.more th { font-size: 12.5px; }
+    #all-openings.more td, #all-openings.more th { padding-left: 6px; padding-right: 6px; }
+    .vtog { display: inline-block; background: none; border: 0; color: var(--brass-light); cursor: pointer; font: inherit; padding: 0 6px 0 0; width: 22px; }
+    .filters { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; margin: 0 0 16px; padding: 12px 16px;
+               border-radius: var(--radius-md); background: rgba(236,226,204,0.03); box-shadow: inset 0 0 0 1px var(--color-divider); }
+    .filters .fgroup { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+    .filters .flabel { font-size: 12.5px; color: var(--color-neutral-500); margin-right: 4px; }
+    .filters a.pill { text-decoration: none; }
+    .filters a.pill.is-on { border-color: var(--brass-light); color: var(--brass-light); background: rgba(184,155,98,0.14); }
+    .lossbar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; margin: 10px 0 8px; }
+    .lossbar span { display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; color: #141416; white-space: nowrap; overflow: hidden; }
+    .losskey { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13.5px; }
+    .losskey i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+    .ws-groups { display: grid; gap: 14px; }
+    .ws-group { padding: 12px 14px; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--color-divider); }
+    .ws-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+    .ws-spots { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-top: 10px; }
+    .ws-spot { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: start; font-size: 13.5px; }
+    .mini { display: grid; grid-template-columns: repeat(8, 12px); grid-auto-rows: 12px; border-radius: 3px; overflow: hidden; }
+    .mini span { display: block; position: relative; }
+    .mini.big { grid-template-columns: repeat(8, 19px); grid-auto-rows: 19px; }
+    .mini span.last::after { content: ""; position: absolute; inset: 0; background: rgba(205,210,106,0.45); }
+    .mini img { position: relative; z-index: 1; }
+    .mini .l { background: var(--square-light); } .mini .d { background: var(--square-dark); }
+    .mini img { width: 12px; height: 12px; display: block; }
+    .mini.big img { width: 19px; height: 19px; }
+    .src-pill { font-size: 11.5px; padding: 0 7px; }
     table.rc td:first-child a { white-space: nowrap; }
     .imp-status { font-size: 14.5px; color: var(--color-neutral-300); margin: 4px 0 12px; }
     .imp-status.bad { color: #f1a3a9; }
     table.rc td.cmp, table.rc th.cmp { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
     .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
     @media (max-width: 800px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    /* Skills vs Your Peers */
+    .catchup .btn { white-space: nowrap; }
+    .hover-help { border-bottom: 1px dotted rgba(236,226,204,0.35); cursor: help; }
+    .cause-tips { display: grid; gap: 6px; margin: 4px 0 12px; padding: 10px 14px; border-radius: var(--radius-md);
+                  background: rgba(90,160,216,0.08); box-shadow: inset 3px 0 0 #5aa0d8; font-size: 14.5px; }
+    .cause-table td { vertical-align: top; }
+    .cause-means { font-size: 12.5px; color: var(--color-neutral-400); max-width: 420px; margin-top: 2px; }
+    .cause-bar { display: flex; align-items: center; gap: 8px; min-width: 150px; }
+    .cause-bar i { display: block; height: 10px; border-radius: 3px; background: #5aa0d8; max-width: 120px; }
+    .cause-bar span { font-size: 13px; color: var(--color-neutral-300); font-variant-numeric: tabular-nums; }
+    .cause-ex { white-space: nowrap; } .cause-ex a { margin-right: 10px; font-size: 13px; }
+    .prog-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .prog-card { padding: 10px 12px; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--color-divider); }
+    .prog-head { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+    @media (max-width: 1000px) { .prog-grid { grid-template-columns: 1fr; } }
+    .catchup { display: flex; gap: 18px; align-items: center; justify-content: space-between; font-size: 14px; color: var(--color-neutral-300);
+               border: 1px solid rgba(184,155,98,0.4); }
+    .sk-cards { display: grid; gap: 14px; }
+    .sk-card { padding: 12px 14px; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--color-divider); }
+    .sk-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; } .sk-head b { font-size: 17px; }
+    .sk-head span, .sk-sub { font-size: 13px; color: var(--color-neutral-400); }
+    .sk-sub { margin-bottom: 6px; }
+    .sk-group { font-size: 12px; color: var(--brass-light, #c8a96a); margin: 8px 0 0; letter-spacing: .02em; }
+    .sk-m { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 5px 0; }
+    .sk-label { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; color: var(--color-neutral-200); }
+    .sk-val { color: var(--color-neutral-400); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .sk-bar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; align-self: center; }
+    .sk-bar i { height: 11px; border-radius: 3px; background: rgba(236,226,204,0.08); }
+    .sk-bar i.good { background: var(--pos); } .sk-bar i.bad { background: var(--neg); } .sk-bar i.neu { background: #b9ab88; }
+    .sk-verdict { font-size: 12px; color: var(--color-neutral-500); min-width: 96px; text-align: right; white-space: nowrap; }
+    .sk-verdict.good { color: var(--pos); } .sk-verdict.bad { color: var(--neg); } .sk-verdict.neu { color: var(--color-neutral-300); }
+    .dec-grid, .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+    .three-col { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+    .sub-title { font-size: 15px; margin: 0 0 6px; color: var(--color-neutral-200); font-weight: 600; }
+    .big-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 8px; }
+    .big-pair small { color: var(--color-neutral-400); font-size: 12.5px; }
+    @media (max-width: 1000px) { .dec-grid, .two-col, .three-col { grid-template-columns: 1fr; } }
     .del-btn { background: none; border: 1px solid rgba(224,102,111,.5); color: #f1a3a9; border-radius: 6px;
                padding: 1px 8px; font: inherit; font-size: 13px; cursor: pointer; }
     .del-btn:hover { background: rgba(224,102,111,.15); }
@@ -52,248 +128,260 @@
     <header class="masthead">
       <div>
         <div class="masthead-title">Opening Report Card</div>
-        <div class="masthead-sub">How Well You're Holding Your Lines, Where You Slip, and Which Weak Spots Are Still Due</div>
+        <div class="masthead-sub">How Your Openings Are Going, and Where Your Games Are Won and Lost</div>
       </div>
       <div class="masthead-meta">
-        <span class="stat is-on"><span class="stat-dot"></span>{{ engine_label }}</span>
-        <a class="btn btn-ghost" href="/" style="text-decoration:none">&larr; Back to Setup</a>
+        <form method="post" action="/import?site=lichess" style="margin:0">
+          <button class="btn btn-ghost" type="submit" {% if mg.state.running %}disabled{% endif %}>Import {{ 'New ' if mg.site_counts.lichess }}Lichess Games</button></form>
+        <form method="post" action="/import?site=chesscom" style="margin:0">
+          <button class="btn btn-ghost" type="submit" {% if mg.state.running or not chesscom_user %}disabled title="Add CHESSCOM_USERNAME to your .env first."{% endif %}>Import {{ 'New ' if mg.site_counts.chesscom }}Chess.com Games</button></form>
       </div>
     </header>
+    {% if mg.state.running %}<p class="imp-status">{{ mg.state.stage }}&hellip; {{ mg.state.done }}{% if mg.state.total %} / {{ mg.state.total }}{% endif %} Games (Auto-Refreshing)</p>
+    {% elif mg.state.message %}<p class="imp-status {{ '' if mg.state.ok else 'bad' }}">{{ mg.state.message }}</p>{% endif %}
+
+    {# one set of filters for the whole page #}
+    {% macro fq() -%}
+      {%- set q = {"src": d.source, "color": d.color, "period": d.period, "speed": d.speed} -%}
+      {%- for k, v in kwargs.items() %}{% set _ = q.update({k: v}) %}{% endfor -%}
+      /report?{% for k, v in q.items() if v and not (k == 'src' and v == 'all') %}{{ k }}={{ v }}&amp;{% endfor %}
+    {%- endmacro %}
+    <div class="filters" role="group" aria-label="Filters">
+      <div class="fgroup"><span class="flabel">Games</span>
+        {% for v, l in (("all", "All Games"), ("real", "Real Games"), ("lichess", "Lichess"), ("chesscom", "Chess.com"), ("castle", "Vs " ~ bot_name)) %}
+          <a class="pill{{ ' is-on' if d.source == v }}" href="{{ fq(src=v) }}">{{ l }}</a>{% endfor %}</div>
+      <div class="fgroup"><span class="flabel">You Play</span>
+        {% for v, l in (("", "Both"), ("white", "White"), ("black", "Black")) %}
+          <a class="pill{{ ' is-on' if d.color == v }}" href="{{ fq(color=v) }}">{{ l }}</a>{% endfor %}</div>
+      <div class="fgroup"><span class="flabel">Period</span>
+        {% for v, l in (("", "All Time"), ("365", "Last 12 Months"), ("90", "Last 90 Days"), ("30", "Last 30 Days")) %}
+          <a class="pill{{ ' is-on' if d.period == v }}" href="{{ fq(period=v) }}">{{ l }}</a>{% endfor %}</div>
+      <div class="fgroup"><span class="flabel">Speed</span>
+        {% for v, l in (("", "All"), ("bullet", "Bullet"), ("blitz", "Blitz"), ("rapid", "Rapid"), ("classical", "Classical")) %}
+          <a class="pill{{ ' is-on' if d.speed == v }}" href="{{ fq(speed=v) }}">{{ l }}</a>{% endfor %}</div>
+    </div>
 
     <nav class="toc" aria-label="Report Card Sections">
       <span class="toc-label">Jump To</span>
+      {% if ins.skills %}<a href="#skills">Skills vs Peers</a>{% endif %}
       <a href="#dashboard">At a Glance</a>
-      <a href="#lichess-games">My Online Games</a>
-      <span class="toc-group">{{ bot_name }}:</span>
-      <a href="#bot-games">Summary</a>
-      {% if r.total_games %}
-        <a href="#bot-openings">By Opening</a>
-        <a href="#weak-spots">Weak Spots</a>
-        <a href="#recent-games">Recent Games</a>
-      {% endif %}
+      <a href="#losses">Where Games Are Decided</a>
+      {% if ins.phases %}<a href="#phases">Vs Opponents</a>{% if ins.causes %}<a href="#mistakes">Why Mistakes Happen</a>{% endif %}<a href="#thrown">Thrown Games</a><a href="#clock">Clock</a>{% endif %}
+      {% if ins.real %}<a href="#habits">Habits</a>{% endif %}
+      {% if ins.endgames %}<a href="#endgames">Endgames</a>{% endif %}
+      <a href="#openings">All Openings</a>
+      <a href="#weak-spots">Weak Spots</a>
+      <a href="#recent-games">Recent Games</a>
       <a href="#top" class="toc-top">&uarr; Top</a>
     </nav>
 
-
+    {{ im.catch_up(mg, needs_details) }}
+    {{ im.skills(ins) }}
     {% include "_dashboard.html" %}
 
-    <section class="panel anchor" id="lichess-games" style="margin-bottom:20px">
-      <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-        <h2 class="panel-title">My Online Games (vs Humans)</h2>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <form method="post" action="/import?site=lichess" style="margin:0">
-            <button class="btn btn-primary" type="submit" {% if mg.state.running %}disabled{% endif %}>
-              Import {{ 'New ' if mg.site_counts.lichess }}Lichess Games</button>
-          </form>
-          <form method="post" action="/import?site=chesscom" style="margin:0">
-            <button class="btn btn-primary" type="submit" {% if mg.state.running or not chesscom_user %}disabled title="Set CHESSCOM_USERNAME in .env First"{% endif %}>
-              Import {{ 'New ' if mg.site_counts.chesscom }}Chess.com Games</button>
-          </form>
-        </div>
-      </div>
-      {% if mg.state.running %}
-        <p class="imp-status">{{ mg.state.stage }}&hellip; {{ mg.state.done }}{% if mg.state.total %} / {{ mg.state.total }}{% endif %} Games (Auto-Refreshing)</p>
-      {% elif mg.state.message %}
-        <p class="imp-status {{ '' if mg.state.ok else 'bad' }}">{{ mg.state.message }}</p>
-      {% endif %}
-      {% if mg.total_all %}
-        <div style="display:flex;gap:16px;flex-wrap:wrap;margin:0 0 12px">
-          <div class="sides" style="width:340px;grid-template-columns:repeat(3,1fr)">
-            {% for v, l in [('', 'Both Sites'), ('lichess', 'Lichess'), ('chesscom', 'Chess.com')] %}
-              <a class="side-opt {{ 'is-on' if mg.site == v }}" href="/report?{{ 'site=' ~ v ~ '&' if v }}{{ 'side=' ~ mg_side if mg_side }}#lichess-games" style="text-decoration:none;text-align:center">{{ l }}</a>
-            {% endfor %}
-          </div>
-          <div class="sides" style="width:300px">
-            {% for v, l in [('', 'All'), ('white', 'White'), ('black', 'Black')] %}
-              <a class="side-opt {{ 'is-on' if mg_side == v }}" href="/report?{{ 'site=' ~ mg.site ~ '&' if mg.site }}{{ 'side=' ~ v if v }}#lichess-games" style="text-decoration:none;text-align:center">{{ l }}</a>
-            {% endfor %}
-          </div>
-        </div>
-        {% for s, p in mg.perf_by_site.items() %}
-          <p style="font-size:14px;margin:0 0 4px"><span class="pill pill-site pill-{{ s }}">{{ 'Chess.com' if s == 'chesscom' else 'Lichess' }}</span>
-            Performance Rating: <b>{{ p.perf or '—' }}</b>
-            <span class="muted">({{ p.games }} Games; Your Average {{ 'Chess.com' if s == 'chesscom' else 'Lichess' }} Rating in Them: {{ p.my_avg or '—' }})</span></p>
-        {% endfor %}
-        <p class="muted" style="font-size:12px;margin:6px 0 10px">{{ mg.count }} Games &middot; {{ mg.lichess_analysed }} Analysed by Lichess, {{ mg.stockfish_analysed }} by Your Stockfish &middot;
-          Lichess and Chess.com Ratings Are Different Scales, So Performance Is Shown Per Site.</p>
-        {% set mg_rows = mg.rows|selectattr("color", "in", [mg_side] if mg_side else ["white", "black"])|list %}
-        {% set hidden = mg_rows|selectattr("small")|list|length %}
-        <div class="tbl-wrap"><table class="rc" id="online-openings">
-          <thead><tr>
-            <th>Opening</th><th>Side</th><th class="num">Games</th><th class="num">W / D / L</th>
-            <th class="cmp">Performance (Lichess)</th><th class="cmp">Performance (Chess.com)</th><th class="cmp">Score vs Expected</th>
-            <th class="cmp">Book Exit: Move &middot; By You &middot; Eval</th>
-            <th class="cmp">Accuracy %</th>
-          </tr></thead>
-          <tbody>
-          {% for o in mg_rows %}
-            <tr class="{{ 'small-sample' if o.small }}">
-              <td><a href="/report/games?opening={{ o.family|urlencode }}&side={{ o.color }}{{ '&site=' ~ mg.site if mg.site }}">{{ o.family }}</a></td><td>{{ o.color|title }}</td><td class="num">{{ o.games }}</td>
-              <td class="num">{{ o.w }} / {{ o.d }} / {{ o.l }}</td>
-              {% for s in ("lichess", "chesscom") %}{% set ps = o.perf_site.get(s) %}
-              <td class="cmp" data-sort="{{ ps.perf if ps and ps.perf else '' }}">{% if ps %}<b>{{ ps.perf or '—' }}</b> <span class="muted">({{ ps.games }})</span>{% else %}<span class="muted">—</span>{% endif %}</td>
-              {% endfor %}
-              <td class="cmp">{% if o.score_pct is not none %}{% set pp = o.score_pct - o.expected_pct %}{{ o.score_pct }}% <span class="muted">vs {{ o.expected_pct }}%</span>
-                  <b style="color:{{ '#9fe3b8' if pp >= 0 else '#f1a3a9' }}" title="{{ '%+.1f' % o.score_diff }} Game Points vs Expected Over {{ o.games }} Games">{{ '%+d' % pp }}%</b>{% else %}<span class="muted">—</span>{% endif %}</td>
-              <td class="cmp">{% if o.exit_move %}{{ o.exit_move }} <span class="muted">&middot;</span> {{ o.exit_by_you if o.exit_by_you is not none else '—' }}{% if o.exit_by_you is not none %}%{% endif %} <span class="muted">&middot;</span> {{ pawns(o.exit_eval) }}{% else %}<span class="muted">—</span>{% endif %}</td>
-              <td class="cmp">{{ acc4(o.acc) }}</td>
-            </tr>
-          {% endfor %}
-          </tbody>
-        </table></div>
-        {% if hidden %}
-          <button type="button" class="btn btn-ghost" id="online-more" style="margin-top:10px"
-                  data-more="View More ({{ hidden }} Openings With Fewer Than {{ mg.min_games }} Games)" data-less="Show Less">
-            View More ({{ hidden }} Openings With Fewer Than {{ mg.min_games }} Games)</button>
-        {% endif %}
-        <p class="muted" style="font-size:12px;margin-top:10px">
-          <b>Performance</b> = The Rating You Played At on That Site: Average Opponent Rating Plus the Difference Your Score Implies (Elo Formula); the Number in Brackets Is the Games Behind It.
-          <b>Score vs Expected</b> = Your Score Compared With What the Rating Gaps Predict (Elo Formula); the Bold Number Is How Many Percentage Points You Score Above (+) or Below (&minus;) That (Hover It for the Total in Game Points).
-          <b>Book Exit</b> = Average Move Where the Game Left the Opening Book, How Often You Were the One to Leave (Rather Than Your Opponent), and the Eval Right After.
-          <b>Accuracy %</b> = Lichess Method, Whole Game.</p>
+    {% if d.games %}
+    {{ im.decided(d, ins) }}
+    {{ im.vs_opponents(ins) }}
+    {{ im.causes(ins) }}
+    {{ im.thrown(ins) }}
+    {{ im.clock(ins) }}
+    {{ im.habits(ins) }}
+    {{ im.endgames(ins) }}
 
-        <div style="margin-top:16px">
-          <a class="btn btn-ghost" href="/report/games?side={{ mg_side }}&site={{ mg.site }}" style="text-decoration:none">View All Imported Games ({{ mg.count }}) &rarr;</a>
+    {# ---- all openings, one table ---- #}
+    <section class="panel anchor dash" id="openings">
+      <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+        <h2 class="panel-title">All Openings</h2>
+        <label class="checkline"><input type="checkbox" id="more-cols"> More Columns</label>
+      </div>
+      {% set hidden = d.rows|selectattr("ranked", "false")|list|length %}
+      <div><table class="rc" id="all-openings">
+        <thead><tr>
+          <th>Opening</th><th>You Play</th><th class="num">Games</th>
+          <th class="cmp" title="How you scored compared with what the ratings predicted.">Score vs Expected</th>
+          <th class="cmp" title="How many game points this opening won or lost you.">Points vs Expected</th>
+          <th class="cmp" title="Your eval after move 12.">Eval After Opening</th>
+          <th class="cmp" title="When you left the book, how often you left it first, and the eval then.">Book Exit<br><span class="muted">Move &middot; By You &middot; Eval</span></th>
+          <th class="cmp">Accuracy %</th><th class="num">Weak Spots Due</th>
+          <th class="cmp col-more">W / D / L</th><th class="cmp col-more">Performance (Lichess)</th>
+          <th class="cmp col-more">Performance (Chess.com)</th><th class="cmp col-more">Mistakes per Game</th>
+          <th class="cmp col-more" title="How often you won when you were clearly winning (+2).">Won From +2</th>
+          <th class="cmp col-more" title="How often you drew or won when you were clearly losing (−2).">Held From −2</th>
+        </tr></thead>
+        <tbody>
+        {% macro orow(o, cls, i, parent) -%}
+          <tr class="{{ cls }}"{% if parent is not none %} data-parent="{{ parent }}"{% endif %}>
+            <td>{% if parent is none and o.variations %}<button type="button" class="vtog" data-row="{{ i }}" aria-expanded="false" title="Show Its Variations">&#9656;</button>{% elif parent is none %}<span class="vtog"></span>{% endif %}{{ o.name.split(':', 1)[-1].strip() if parent is not none and o.name != 'Other Lines' else o.name }}</td>
+            <td>{{ o.color|title }}</td><td class="num">{{ o.games }}</td>
+            <td class="cmp" data-sort="{{ o.pp if o.pp is not none else '' }}">{% if o.pp is not none %}<b class="{{ 'is-pos' if o.pp >= 0 else 'is-neg' }}">{{ '%+d' % o.pp }}%</b>{% else %}—{% endif %}</td>
+            <td class="cmp" data-sort="{{ o.points }}">{{ '%+.1f' % o.points }}</td>
+            <td class="cmp" data-sort="{{ o.eval12 if o.eval12 is not none else '' }}">{{ pawns(o.eval12) }}</td>
+            <td class="cmp">{% if o.exit_move %}{{ o.exit_move }} <span class="muted">&middot;</span> {{ o.exit_by_you if o.exit_by_you is not none else '—' }}{% if o.exit_by_you is not none %}%{% endif %} <span class="muted">&middot;</span> {{ pawns(o.exit_eval) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="cmp">{{ o.acc_total if o.acc_total is not none else '—' }}</td>
+            <td class="num">{{ o.due_spots or '' }}</td>
+            <td class="cmp col-more">{{ o.w }} / {{ o.d }} / {{ o.l }}</td>
+            {% for s in ("lichess", "chesscom") %}{% set ps = o.perf_site.get(s) %}
+              <td class="cmp col-more">{% if ps %}{{ ps.perf or '—' }} <span class="muted">({{ ps.games }})</span>{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}
+            <td class="cmp col-more">{{ o.err_game if o.err_game is not none else '—' }}</td>
+            <td class="cmp col-more" data-sort="{{ o.conv if o.conv is not none else '' }}">{% if o.conv is not none %}<span title="Out of {{ o.conv_n }} games.">{{ o.conv }}%</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="cmp col-more" data-sort="{{ o.save if o.save is not none else '' }}">{% if o.save is not none %}<span title="Out of {{ o.save_n }} games.">{{ o.save }}%</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+
+          </tr>
+        {%- endmacro %}
+        {% for o in d.rows %}
+          {{ orow(o, 'small-sample' if not o.ranked else '', loop.index, none) }}
+          {% set outer = loop.index %}
+          {% for v in o.variations %}{{ orow(v, 'var' ~ (' small-sample' if not o.ranked else ''), 0, outer) }}{% endfor %}
+        {% endfor %}
+        </tbody>
+      </table></div>
+      {% if hidden %}
+        <button type="button" class="btn btn-ghost" id="openings-more" style="margin-top:10px"
+                data-more="View More ({{ hidden }} Openings With Fewer Than {{ d.min_games }} Games)" data-less="Show Less">View More ({{ hidden }} Openings With Fewer Than {{ d.min_games }} Games)</button>
+      {% endif %}
+      <p class="muted" style="font-size:12.5px;margin-top:10px">Click &#9656; for variations ({{ d.var_min }}+ games each). Click a heading to sort.
+        <b>Eval After Opening</b> and <b>Book Exit Eval</b> Are From Your Side (+ Is Good for You). <b>Performance</b> Is Per Site Because the Rating Scales Differ.</p>
+    </section>
+    {% endif %}
+
+    {# ---- weak spots: the diagnosis ---- #}
+    <section class="panel anchor dash" id="weak-spots">
+      <div class="panel-head"><h2 class="panel-title">Weak Spots</h2></div>
+      {% set W = d.weak %}
+      {% if not W.groups %}
+        <p class="empty-note">No weak spots recorded{{ ' for this colour' if d.color }}. They come from book moves you missed in games and drills.</p>
+      {% else %}
+        <p class="dash-note" style="margin:0 0 12px">Due: {{ W.due }}. Fixed: {{ W.mastered }}{% if W.fixed_week %} ({{ W.fixed_week }} this week){% endif %}. A weak spot is a position where you left your book, and it's fixed after 3 right answers in a row in <a href="/drill">Opening Practice</a>.</p>
+        <div class="ws-groups">
+        {% for g in W.groups if g.due %}
+          <div class="ws-group{{ ' ws-hidden' if loop.index > 6 }}" {% if loop.index > 6 %}style="display:none"{% endif %}>
+            <div class="ws-head">
+              <b>{{ g.opening }}</b><span class="muted">You Play {{ g.side|title }}</span>
+              <span class="pill due">{{ g.due }} Due</span>{% if g.mastered %}<span class="pill ok">{{ g.mastered }} Fixed</span>{% endif %}
+              <a href="/drill?line={{ g.opening|urlencode }}&side={{ g.side }}" style="margin-left:auto;font-size:13.5px">Practise in Opening Practice &rarr;</a>
+            </div>
+            <div class="ws-spots">
+              {% for s in g.spots %}
+                <div class="ws-spot {{ 'more-spots' if loop.index > 3 }}" {% if loop.index > 3 %}style="display:none"{% endif %}>
+                  {% if s.board %}
+                    <div class="mini" role="img" aria-label="Position before {{ s.label }}" data-fen="{{ s.board.fen }}" data-flip="{{ 1 if s.flip else 0 }}"></div>
+                  {% else %}<div></div>{% endif %}
+                  <div>
+                    <div>You Played <b class="is-neg">{{ s.played or s.label }}</b></div>
+                    <div>Book: <b>{{ s.expected|join(' or ') if s.expected else '—' }}</b></div>
+                    <div class="muted">Missed {{ s.misses }}&times;{% if s.streak %} &middot; Right {{ s.streak }} in a Row{% endif %}<br>Last Seen {{ (s.last_seen or '')[:10] }}</div>
+                  </div>
+                </div>
+              {% endfor %}
+            </div>
+            {% if g.spots|length > 3 %}<a href="#" class="ws-more" style="font-size:13px">Show All {{ g.spots|length }}</a>{% endif %}
+          </div>
+        {% endfor %}
         </div>
-      {% elif not mg.state.running %}
-        <p class="muted">Not Imported Yet. Click a Button to Download Your Games and Analyse Them (Uses LICHESS_USERNAME / CHESSCOM_USERNAME From .env).</p>
+        {% set n_more = W.groups|selectattr("due")|list|length - 6 %}
+        {% if n_more > 0 %}<button type="button" class="btn btn-ghost" id="ws-all" style="margin-top:10px">View More ({{ n_more }} More Openings)</button>{% endif %}
       {% endif %}
     </section>
 
-    <h2 class="panel-title anchor" id="bot-games" style="margin:6px 0 4px">Games vs {{ bot_name }}</h2>
-    <div class="engine-filter">
-      {% for v, l in (("", "All Games"), ("stockfish", "Stockfish"), ("maia", "Maia")) %}
-        <a class="pill{{ ' is-on' if r.engine == v }}" href="/report{{ '?engine=' ~ v if v }}">{{ l }}{% if v %} ({{ r.engine_counts[v] }}){% endif %}</a>
-      {% endfor %}
-    </div>
-    {% for e, p in r.perf_by.items() %}
-      <p style="font-size:14px;margin:0 0 4px">Performance Rating vs {{ bot_name }} With <b>{{ 'Maia' if e == 'maia' else 'Stockfish' }}</b>: <b>{{ p.perf }}</b>
-        <span class="muted">({{ p.games }} Rated Games, {{ 'Lichess Scale' if e == 'maia' else 'Engine Scale' }})</span></p>
-    {% endfor %}
-    <p class="muted" style="font-size:13px;margin:0 0 12px">Stockfish Ratings Are on the Engine&rsquo;s Own Scale; Maia Ratings Are on the Lichess Scale.
-      So Ratings and Performance Are Shown Per Engine, Never Mixed.</p>
-    {% if r.total_games == 0 %}
-      <section class="panel"><p class="muted">No Games Recorded Yet. Play a Game Against {{ bot_name }} and Come Back Here.</p></section>
-    {% else %}
-    <div class="kpis">
-      <section class="panel"><div class="kpi-label">Games logged</div><div class="kpi-value">{{ r.total_games }}</div></section>
-      <section class="panel"><div class="kpi-label">Openings practised</div><div class="kpi-value">{{ r.openings|length }}</div></section>
-      <section class="panel"><div class="kpi-label">Weak Spots Due</div><div class="kpi-value">{{ r.due_count }}</div></section>
-      <section class="panel"><div class="kpi-label">Weak Spots Mastered</div><div class="kpi-value">{{ r.mastered_count }}</div></section>
-    </div>
-
-    <div class="stack">
-      <section class="panel anchor" id="bot-openings">
-        <h2 class="panel-title" style="margin-bottom:12px">By Opening</h2>
-        <div class="tbl-wrap"><table class="rc">
-          <thead><tr>
-            <th>Opening</th><th class="num">Games</th><th class="num">W / D / L</th><th class="num">Avg {{ bot_name }} Rating</th>
-            <th class="cmp">Performance</th><th class="num">Score</th>
-            <th class="cmp">Book Exit: Move &middot; By You &middot; Eval</th>
-            <th class="cmp">Accuracy %</th>
-          </tr></thead>
-          <tbody>
-          {% for o in r.openings %}
-            <tr>
-              <td>{{ o.opening }} <span class="pill pill-engine">{{ o.engine_label }}</span>{% if o.drills %} <span class="muted">({{ o.drills }} Drill{{ 's' if o.drills != 1 }})</span>{% endif %}</td>
-              <td class="num">{{ o.games }}</td>
-              <td class="num">{{ o.w }} / {{ o.d }} / {{ o.l }}</td>
-              <td class="num">{{ o.avg_bot or '—' }}</td>
-              <td class="cmp"><b>{{ o.perf or '—' }}</b></td>
-              <td class="num">{{ o.score_pct ~ '%' if o.score_pct is not none else '—' }}</td>
-              <td class="cmp">{% if o.exit_move %}{{ o.exit_move }} <span class="muted">&middot;</span> {{ o.exit_by_you if o.exit_by_you is not none else '—' }}{% if o.exit_by_you is not none %}%{% endif %} <span class="muted">&middot;</span> {{ pawns(o.exit_eval) }}{% else %}<span class="muted">—</span>{% endif %}</td>
-              <td class="cmp">{{ acc4(o.avg_acc) }}</td>
-            </tr>
-          {% endfor %}
-          </tbody>
-        </table></div>
-        <p class="muted" style="font-size:12px;margin-top:10px">
-          <b>Score</b> = Wins Plus Half the Draws, as a % of Games. {{ bot_name }} Plays at Your Level, So 50% Is Par.
-          <b>Book Exit</b> and <b>Accuracy %</b> Mean the Same as in the Section Above.</p>
-      </section>
-
-      <section class="panel anchor" id="weak-spots">
-        <h2 class="panel-title" style="margin-bottom:12px">Weak Spots</h2>
-        {% if r.weak_spots %}
-        <div class="tbl-wrap"><table class="rc">
-          <thead><tr>
-            <th>Status</th><th>Position (your move)</th><th>Opening</th><th>You played</th><th>Right move</th>
-            <th class="num">Misses</th><th class="num">Streak</th><th>Last seen</th>
-          </tr></thead>
-          <tbody>
-          {% for s in r.weak_spots %}
-            <tr>
-              <td>{% if s.mastered %}<span class="pill ok">Mastered</span>{% else %}<span class="pill due">Due</span>{% endif %}</td>
-              <td>Move {{ s.label.split('.')[0] }} <span class="muted">({{ s.side|title }})</span></td>
-              <td class="muted">{{ s.opening or '' }}</td>
-              <td>{{ s.last_played_san or s.last_played }}</td>
-              <td>{{ (s.expected_san or s.expected)|join(', ') }}</td>
-              <td class="num">{{ s.misses }}</td>
-              <td class="num">{{ s.streak }}/{{ r.mastered_streak }}</td>
-              <td class="muted">{{ s.last_seen }}</td>
-            </tr>
-          {% endfor %}
-          </tbody>
-        </table></div>
-        <p class="muted" style="font-size:12px;margin-top:10px">"Position" Shows the Move You Got Wrong. Due Spots Are Steered Back Into Your Games Until You
-          Get Them Right {{ r.mastered_streak }} Times in a Row.</p>
-        {% else %}<p class="muted">None Yet.</p>{% endif %}
-      </section>
-
-      <section class="panel anchor" id="recent-games">
-        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px">
-          <h2 class="panel-title" style="margin:0">Recent Games</h2>
-          {% if r.recent_total > 15 %}
-            {% set keep = ('engine=' ~ request.args.get('engine') ~ '&') if request.args.get('engine') else '' %}
-            {% if request.args.get('recent') == 'all' %}<a href="/report?{{ keep }}#recent-games">Show the Last 15</a>
-            {% else %}<a href="/report?{{ keep }}recent=all#recent-games">Show All {{ r.recent_total }} Games</a>{% endif %}
-          {% endif %}
-        </div>
-        <div class="tbl-wrap"><table class="rc">
-          <thead><tr><th>Date</th><th>Engine</th><th>Opening</th><th>You</th><th>Result</th><th class="num">{{ bot_name }} Rating</th>
-            <th class="cmp">Book Exit</th>
-            <th class="cmp">Accuracy %</th><th>Notes</th><th></th></tr></thead>
-          <tbody>
-          {% for g in r.recent %}
-            <tr>
-              <td class="muted">{{ g.date }}</td>
-              <td><span class="pill pill-engine{{ ' is-maia' if g.engine == 'maia' }}">{{ 'Maia' if g.engine == 'maia' else 'Stockfish' }}</span></td>
-              <td>{{ g.opening or '—' }}</td>
-              <td>{{ g.your_color|title }}</td>
-              <td>{{ {1: 'Win', 0.5: 'Draw', 0: 'Loss'}.get(g.your_score, '—') }}</td>
-              <td class="num">
-                {% if g.bot_played_at %}{{ g.bot_played_at }}{% if g.bot_rating_after is not none and g.bot_rating_after is defined %}
-                  <span class="muted">&rarr; {{ g.bot_rating_after }}</span>{% elif g.drill %} <span class="muted">(Unrated)</span>{% endif %}
-                {% else %}<span class="muted">—</span>{% endif %}
-              </td>
-              <td class="cmp">{% if g.book_exit %}Move {{ g.book_exit.move }} <span class="muted">({{ g.book_exit.by|title }})</span>{% else %}<span class="muted">—</span>{% endif %}</td>
-              <td class="cmp">{{ acc4(g.accuracy) }}</td>
-              <td class="muted">
-                {% if g.tournament %}<a class="pill pill-brass" href="/championship/{{ g.tournament.id }}">Championship #{{ g.tournament.id }}, Game {{ g.tournament.number }}{% set rec = tournament_record(g.id) %}{% if rec %} ({{ rec }}){% endif %}{% set fo = championship_opening(g.tournament.id) %}{% if fo %} &middot; {{ fo }}{% endif %}</a>{% endif %}
-                {% if g.rehearsal %}<a class="pill" href="/competitors/{{ g.rehearsal.id }}">Rehearsal: {{ g.rehearsal.name }}</a>{% endif %}
-                {% if g.drill %}<span class="pill">Drill</span>{% endif %}
-                {% if g.sideline %}<span class="pill">Sideline {{ g.sideline }}</span>{% endif %}
-              </td>
-              <td style="white-space:nowrap"><a href="/review/{{ g.id }}">Review</a> &middot; <a href="{{ g.url }}" target="_blank" rel="noopener">View</a>
-                <form method="post" action="/report/delete-bot-game" style="display:inline;margin-left:10px" onsubmit="return confirm('Delete this game from the records?');">
-                <input type="hidden" name="id" value="{{ g.id }}">
-                <button type="submit" class="del-btn" title="Delete this game from the records">Delete</button></form></td>
-            </tr>
-          {% endfor %}
-          </tbody>
-        </table></div>
-      </section>
-    </div>
+    {# ---- recent games, all sources ---- #}
+    {% if d.games %}
+    <section class="panel anchor" id="recent-games">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px">
+        <h2 class="panel-title" style="margin:0">Recent Games</h2>
+        {% if d.recent|length > 15 %}
+          {% if request.args.get('recent') == 'all' %}<a href="{{ fq() }}#recent-games">Show the Last 15</a>
+          {% else %}<a href="{{ fq() }}recent=all#recent-games">Show All {{ d.recent|length }} Games</a>{% endif %}
+        {% endif %}
+      </div>
+      <div class="tbl-wrap"><table class="rc">
+        <thead><tr><th>Date</th><th>Source</th><th>Opponent</th><th>Opening</th><th>You</th><th>Result</th>
+          <th class="cmp">Eval After Opening</th><th class="cmp">Book Exit</th><th class="cmp">Accuracy %</th><th>Notes</th><th></th></tr></thead>
+        <tbody>
+        {% for g in (d.recent if request.args.get('recent') == 'all' else d.recent[:15]) %}
+          {% set raw = g.raw or {} %}
+          <tr>
+            <td class="muted">{{ (g.date or '')[:10] }}</td>
+            <td><span class="pill pill-site src-pill pill-{{ g.src }}">{{ {'lichess': 'Lichess', 'chesscom': 'Chess.com', 'castle': bot_name}[g.src] }}</span></td>
+            <td>{% if g.src == 'castle' %}{{ 'Maia' if g.engine == 'maia' else 'Stockfish' }}{% if raw.bot_played_at %} <span class="muted">{{ raw.bot_played_at }}{% if raw.bot_rating_after is not none and raw.bot_rating_after is defined %} &rarr; {{ raw.bot_rating_after }}{% endif %}</span>{% endif %}
+                {% else %}{{ g.opponent or '—' }} <span class="muted">{{ g.opp_rating or '' }}</span>{% endif %}</td>
+            <td>{{ g.opening or '—' }}</td>
+            <td>{{ g.color|title }}</td>
+            <td>{{ {1: 'Win', 0.5: 'Draw', 0: 'Loss'}.get(g.score, '—') }}</td>
+            <td class="cmp">{{ pawns(g.eval12) }}</td>
+            <td class="cmp">{% if g.book_exit %}Move {{ g.book_exit.move }} <span class="muted">({{ g.book_exit.by|title }})</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="cmp">{{ acc4(g.accuracy) }}</td>
+            <td class="muted">
+              {% if raw.tournament %}<a class="pill pill-brass" href="/championship/{{ raw.tournament.id }}">Championship #{{ raw.tournament.id }}, Game {{ raw.tournament.number }}{% set rec = tournament_record(g.id) %}{% if rec %} ({{ rec }}){% endif %}{% set fo = championship_opening(raw.tournament.id) %}{% if fo %} &middot; {{ fo }}{% endif %}</a>{% endif %}
+              {% if raw.rehearsal %}<a class="pill" href="/competitors/{{ raw.rehearsal.id }}">Rehearsal: {{ raw.rehearsal.name }}</a>{% endif %}
+              {% if raw.drill %}<span class="pill">Drill</span>{% endif %}
+              {% if raw.sideline %}<span class="pill">Sideline {{ raw.sideline }}</span>{% endif %}
+            </td>
+            <td style="white-space:nowrap"><a href="/review/{{ g.id }}">Review</a>{% if g.url %} &middot; <a href="{{ g.url }}" target="_blank" rel="noopener">View</a>{% endif %}
+              {% if g.src == 'castle' %}<form method="post" action="/report/delete-bot-game" style="display:inline;margin-left:10px" onsubmit="return confirm('Delete this game from the records?');">
+              <input type="hidden" name="id" value="{{ g.id }}"><button type="submit" class="del-btn" title="Delete this game from the records">Delete</button></form>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      <p class="muted" style="font-size:12.5px;margin-top:8px"><a href="/report/games">All Imported Games (With Filters) &rarr;</a></p>
+    </section>
     {% endif %}
   </div>
 {% include "_sortable.html" %}
 <script>
 (function () {
-  var b = document.getElementById("online-more"), t = document.getElementById("online-openings");
-  if (!b || !t) return;
-  b.addEventListener("click", function () {
-    var on = t.classList.toggle("show-all");
-    b.textContent = on ? b.dataset.less : b.dataset.more;
+  var t = document.getElementById("all-openings");
+  if (t) {
+    var more = document.getElementById("openings-more");
+    if (more) more.addEventListener("click", function () {
+      var on = t.classList.toggle("show-all"); more.textContent = on ? more.dataset.less : more.dataset.more;
+    });
+    var mc = document.getElementById("more-cols");
+    if (mc) {   // remembered between visits; ?more=1 also turns it on
+      try { mc.checked = /[?&]more=1/.test(location.search) || localStorage.getItem("rcMoreCols") === "1"; } catch (e) { /* ignore */ }
+      t.classList.toggle("more", mc.checked);
+      mc.addEventListener("change", function () {
+        t.classList.toggle("more", mc.checked);
+        try { localStorage.setItem("rcMoreCols", mc.checked ? "1" : "0"); } catch (e) { /* ignore */ }
+      });
+    }
+    t.addEventListener("click", function (e) {
+      var b = e.target.closest(".vtog[data-row]"); if (!b) return;
+      var open = b.getAttribute("aria-expanded") !== "true";
+      b.setAttribute("aria-expanded", open ? "true" : "false"); b.innerHTML = open ? "&#9662;" : "&#9656;";
+      t.querySelectorAll('tr.var[data-parent="' + b.dataset.row + '"]').forEach(function (r) { r.classList.toggle("open", open); });
+    });
+  }
+  document.querySelectorAll(".ws-more").forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      e.preventDefault();
+      a.parentNode.querySelectorAll(".more-spots").forEach(function (x) { x.style.display = ""; });
+      a.remove();
+    });
+  });
+  // small boards for the weak spots, drawn from their FEN
+  document.querySelectorAll(".mini[data-fen]").forEach(function (m) {
+    var rows = m.dataset.fen.split("/").map(function (r) {
+      var out = []; r.split("").forEach(function (ch) { if (/\d/.test(ch)) { for (var k = 0; k < +ch; k++) out.push(""); } else out.push(ch); });
+      return out;
+    });
+    var flip = m.dataset.flip === "1";
+    if (flip) rows = rows.reverse().map(function (r) { return r.reverse(); });
+    var last = [];
+    if (m.dataset.last) [m.dataset.last.slice(0, 2), m.dataset.last.slice(2, 4)].forEach(function (sq) {
+      var f = "abcdefgh".indexOf(sq[0]), rk = +sq[1];   // square -> row/col on this board
+      last.push(flip ? (rk - 1) * 8 + (7 - f) : (8 - rk) * 8 + f);
+    });
+    var html = "";
+    rows.forEach(function (r, ri) { r.forEach(function (p, fi) {
+      html += '<span class="' + ((ri + fi) % 2 === 0 ? "l" : "d") + (last.indexOf(ri * 8 + fi) >= 0 ? " last" : "") + '">' +
+        (p ? '<img src="/static/pieces/' + (p === p.toUpperCase() ? "w" : "b") + p.toUpperCase() + '.svg" alt="">' : "") + "</span>";
+    }); });
+    m.innerHTML = html;
+  });
+  var wa = document.getElementById("ws-all");
+  if (wa) wa.addEventListener("click", function () {
+    document.querySelectorAll(".ws-hidden").forEach(function (x) { x.style.display = ""; }); wa.remove();
   });
 })();
 </script>

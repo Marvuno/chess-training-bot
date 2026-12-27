@@ -10,7 +10,7 @@ A personal opening-repertoire trainer. It runs locally on Windows: a Flask web a
 - The bot challenges their (human) Lichess account and plays those openings from a local opening book.
 - Once out of book, the bot plays Stockfish at a self-calibrating strength.
 - A rule-based chat coach comments on mistakes in the Lichess game chat.
-- Results feed a report card, weak-spot tracking, and an in-browser Opening Trainer.
+- Results feed a report card, weak-spot tracking, and in-browser Opening Practice.
 - Your Lichess and Chess.com games are imported and analysed; Competitor Analysis scouts other players' public games and lets Castle rehearse their openings.
 
 The tool is single-user. The bot only accepts challenges from `LICHESS_USERNAME`.
@@ -69,10 +69,10 @@ chess_trainer/
     strength.py             Self-calibrating bot rating (data/bot_strength.json) → Stockfish settings
     coach.py                In-game chat coach: move judgement, opening checks, --best / --help
     tournament.py           Championships: first-to-3 matches, pending game, results, trophies (data/tournaments.json)
-    tournament_styles.py    The four tournament styles: profile set-up + aggressive move choice
+    tournament_styles.py    The four tournament styles: profile set-up + Aggressive trap moves
   training/                 Learning your repertoire
     puzzles.py              Puzzles from your own mistakes: build + deep-check, backfill job, Leitner practice (data/puzzles.json)
-    line_drill.py           Opening Trainer backend: expected/accepted moves, opponent replies, arrows, prep priorities
+    line_drill.py           Opening Practice backend: expected/accepted moves, opponent replies, arrows, prep priorities
     training_log.py         data/training_log.json: bot game records, weak spots, report builder
     repertoire_store.py     data/repertoire.json: saved picks, recently drilled lines, Setup choices
     opening_index.py        Top 100 specific lines for Browse, and search by words or moves
@@ -81,7 +81,7 @@ chess_trainer/
     lichess_import.py       Imports your own Lichess games (vs humans) into data/my_games.json; shared analysis, report, import job
     chesscom_import.py      Imports your Chess.com games into the same store (converted to Lichess-export shape)
     scout.py                Competitor Analysis: profiles of linked accounts, quick/deep scouting, report, rehearsal moves
-    dashboard.py            Report Card "At a Glance": strongest/weakest, biggest leaks, monthly trend
+    dashboard.py            Report Card data (all sources, filters, leaks, losses, variations, weak spots) + practice_plan()
     game_review.py          Game Review: key moments via Stockfish (data/game_reviews.json)
     llm_coach.py            Gemini coach: rewrites Game Review facts into coaching text, answers "Ask the Coach"
   openings/                 The opening book and online opening data
@@ -96,7 +96,7 @@ chess_trainer/
     templates/              Jinja pages: index (setup), drill, report, games, review, review_list, tournament;
                             shared _style (design system + fonts), _nav (top navigation), _report_macros
     static/ui/dist/         Built bundle.js (committed; source in frontend/src)
-    static/pieces/          Cburnett SVG pieces (licence in README.txt there)
+    static/pieces/          Fresca SVG pieces by sadsnake1, CC BY-NC-SA 4.0 (licence in README.txt there); board colours = Lichess "wood" (--square-light/--square-dark in _style.html)
     static/favicon.ico      Browser-tab icon
 ```
 
@@ -112,9 +112,9 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 | `GET /api/openings?path[]=…` | Children of a position, for the Full Move Tree |
 | `GET /api/openings/top` | Top 100 specific lines for the Browse list (all / White's choice / Black's choice) |
 | `GET /api/openings/search?q=` | Search by words in any order, or by moves |
-| `GET /drill` | **Opening Trainer** page. `?line=<opening>&side=white\|black` preselects (exact name, else the first `<line>:` variation, else added to the list) |
-| `POST /api/drill/start`, `/api/drill/move`, `/api/drill/hint`; `GET /api/drill/prep` | Opening Trainer session API and Prep Priorities |
-| `GET /report` | **Opening report card.** Dashboard (`?dash=`), your Lichess + Chess.com games vs humans (`?site=` lichess\|chesscom, `?side=` white\|black), your games vs the bot (`?engine=`), weak spots, recent bot games (`?recent=all`). |
+| `GET /drill` | **Opening Practice** page (Today's plan from `dashboard.practice_plan`, `PRACTICE_MINUTES`). `?line=<opening>&side=white\|black` preselects (exact name, else the first `<line>:` variation, else added to the list) |
+| `POST /api/drill/start`, `/api/drill/move`, `/api/drill/hint`; `GET /api/drill/prep` | Opening Practice session API (`weak: true` → source `master+weak`/`club+weak`) and Prep Priorities |
+| `GET /report` | **Opening report card.** Filters `?src=` all\|real\|lichess\|chesscom\|castle, `?color=`, `?period=` (days), `?speed=`, `?recent=all`. |
 | `GET /report/games` | Imported games table, both sites (filters `opening`, `side`, `result`, `site`; 100 per page) |
 | `POST /report/delete-bot-game` | Delete a bot game record (imported games cannot be deleted) |
 | `GET /puzzles` | Puzzles page (`PuzzleBody.jsx`): stats, filters, backfill job, board |
@@ -138,7 +138,7 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 ## Core behaviour
 
 ### Opening picker (Setup page: `SetupBody.jsx`, `opening_index.py`)
-- **My Repertoire** is pinned at the top. It lists the saved picks and the lines recently trained in the Opening Trainer, one click to tick or untick. The **×** button calls `POST /api/repertoire/remove` (`repertoire_store.remove`), which drops the line from both lists. Unnamed positions are labelled with `opening_index.name_for_path()` (the deepest named opening on the path, plus "(Move N)"), both when recorded and when displayed.
+- **My Repertoire** is pinned at the top. It lists the saved picks and the lines recently trained in Opening Practice, one click to tick or untick. The **×** button calls `POST /api/repertoire/remove` (`repertoire_store.remove`), which drops the line from both lists. Unnamed positions are labelled with `opening_index.name_for_path()` (the deepest named opening on the path, plus "(Move N)"), both when recorded and when displayed.
 - **Search box:**
   - Words in any order, ignoring accents and punctuation ("najdorf english", "goring", "queens gambit").
   - Moves, with or without move numbers ("e4 c5 Nf3 d6", "1.e4 e5 2.Nf3"). Move search returns the named openings at or beyond that position, plus the position itself as a custom line if it has no name.
@@ -170,7 +170,7 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 - **Training modes** (Setup checkboxes)
   - **Sideline:** at most once per game, with chance `SIDELINE_CHANCE`. The bot plays an offbeat move that stays inside the ticked opening. It comes either from the club database (5% or more at club level but under 10% among masters, within 1.5 pawns of best) or from a rare master move (1–10% of games, not the top two, within 0.4 pawns).
   - **Drill:** the game stops at move `DRILL_MOVES` (12). The bot posts a summary and resigns. Drill games are unrated.
-  - **Weak-spot steering:** with chance `WEAK_SPOT_STEER` (0.75), the bot steers toward positions where the user previously went wrong. This applies to bot games only; the Opening Trainer uses `DRILL_WEAK_SPOT_STEER`.
+  - **Weak-spot steering:** with chance `WEAK_SPOT_STEER` (0.75), the bot steers toward positions where the user previously went wrong. This applies to bot games only; Opening Practice uses `DRILL_WEAK_SPOT_STEER`.
 - **Draws:**
   - **Principle:** a draw only when there is nothing left to play for. A level (0.0) middlegame is never drawn.
   - **Level streak:** before each bot move in an endgame, `track_level()` gets a full-strength eval (0.3s, coach engine) and counts how many bot moves in a row the endgame has stayed within ±`DRAW_OFFER_CP` (25cp). Outside endgames the streak resets.
@@ -201,16 +201,13 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 - **End of game.** The rating is updated first, then the game is recorded in `training_log.json` with result, accuracy, mistakes+blunders, book exit, eval at move 12 and bot rating before/after.
 
 ### Engines: Stockfish (default) or Maia-3 (optional) (`bot/maia.py`)
-- After the opening, Castle's moves come from Stockfish (weakened, `strength.settings_for`) or Maia-3. Chosen per game on the Play page (`PROFILE.opponent`, saved as `settings.opponent` in repertoire.json) or per Championship (`t["opponent"]`, fixed for all its games, returned by `game_info`). Default "stockfish". Opening Trainer, Game Review, Puzzles, coach, draws and resigning always use Stockfish.
+- After the opening, Castle's moves come from Stockfish (weakened, `strength.settings_for`) or Maia-3. Chosen per game on the Play page (`PROFILE.opponent`, saved as `settings.opponent` in repertoire.json) or per Championship (`t["opponent"]`, fixed for all its games, returned by `game_info`). Default "stockfish". Opening Practice, Game Review, Puzzles, coach, draws and resigning always use Stockfish.
 - **Maia-3 is an optional, separate install** (AGPL-3.0, github.com/CSSLab/maia3): `tools/SETUP_MAIA.bat` clones it to `engines/maia3-src/`, creates `engines/maia3-env/` (its own Python + PyTorch), installs it and caches the model. Both folders are git-ignored; never copy Maia code or weights into this repo. `config.maia_uci_path()` finds `engines/maia3-env/Scripts/maia3-uci.exe`, then the old root `maia3-env/` (or `MAIA_UCI_PATH`); if missing, Maia options are greyed out and everything else works.
 - Run as a UCI engine: `[maia3-uci, --model MAIA_MODEL, --device cpu, --no-use-amp]`; options `SelfElo`/`OppoElo` = the Maia rating (Lichess scale); moves with `Limit(nodes=1)` (instant; no simulated human thinking time, by the user's choice). Options reported by the installed version: Elo, SelfElo, OppoElo, Temperature (default 1.0), TopP, MultiPV.
 - If Maia fails to start, the game falls back to Stockfish with a chat note; if a single move fails, Stockfish plays that move.
-- Aggressive style with Maia: `tournament_styles.aggressive_maia_move` = most forcing of Maia's top 5 human moves that Stockfish rates within `AGGRESSIVE_MARGIN` of the best of them.
+- Aggressive style (Stockfish or Maia): the normal move is picked first (Elo-limited `strength.choose_move`, or `maia.choose_move`), then `tournament_styles.trap_move` may replace it. Candidates = normal move + up to 6 `sharp_moves` (forcing score ≥ 2) + Maia's top 5 (Maia opponent). Each is scored by the full-strength coach engine: objective (vs your best reply) and practical (your likely replies from a second Maia, `predict_eng`, configured at YOUR rating, weighted by rank `RANK_WEIGHTS`; without Maia, `ONLY_MOVE_ERROR` by how many of your replies hold within 60 cp). Allowed: objective within `TRAP_RISK` (150, `AGGRESSIVE_RISK`) below and `TRAP_UPCAP` (40) above the normal move, not below `TRAP_FLOOR` (−250) unless the normal move is; practical + `FORCING_BONUS`×forcing must beat the normal move by `TRAP_EDGE`. Time budget `AGGRESSIVE_THINK` (1.5 s). The old "most forcing of Stockfish's top lines" choice was removed: `analyse` ignores UCI_Elo, so it played near full strength.
 - Game Review shows the engine for bot games: list label "<name> (Stockfish|Maia)", review header "Vs <name> (<engine>)" (`game_review._engine_label`; old saved reviews look it up in training_log on load).
-- The Report Card has a sticky **Jump To** bar (`nav.toc`) linking to section ids `lichess-games`, `bot-games`, `bot-openings`, `weak-spots`, `recent-games` (`.anchor` adds scroll margin). Keep the ids if sections are renamed.
-- The Report Card's tables have no Mistakes + Blunders columns (user's choice), bot games and online games alike.
 - Online-games opening table (`#online-openings`): columns Performance (Lichess) and Performance (Chess.com) from `row.perf_site[site] = {perf, games}`, shown as "perf (games)". Rows with `small` (fewer than `min_games`) are hidden by CSS until **View More** (`#online-more`) adds `.show-all`. Same pattern on the competitor page (`#scout-openings`, rows under 8 games, `.view-more[data-table]`).
-- Records: training_log games carry `engine` ("stockfish" default for old games, `training_log.engine_of`). The Report Card combines both with an engine pill and an All / Stockfish / Maia filter (`?engine=`); performance and average ratings are per engine only (mixed-engine opening rows show "—").
 
 ### Castle's rating updates (`bot/strength.py`)
 - **Glicko-2, as Lichess uses it**, one game at a time: `rating` + `rd` + `vol` (volatility) + `last_ts` in `bot_strength.json`. Lichess parameters: tau 0.75, volatility start 0.09 / max 0.1, RD floor 45 (`RD_MIN`), RD cap here 350, 0.21436 rating periods per day, White advantage 7.786 (Black wins earn slightly more; `record_result(..., color)`).
@@ -233,7 +230,7 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
   - `standard`: `main_line_only` plus a popularity-weighted random opening.
   - `fixed`: the chosen line both colours, with `main_line_only`.
   - `drilled`: candidate lines from unmastered weak spots (`due_spots`) and the user's worst-scoring Lichess openings (`build_report`, ≥5 games, negative score diff). It also sets `weak_steer=1.0` and `sideline_chance=0.35` (one sound sideline nearly every game).
-  - `aggressive`: popular gambit/countergambit lines decided by the bot's side (Queen's Gambit excluded) and `sideline_chance=0.15`. Out of book (rating ≥1320 only), `aggressive_move()` picks the most forcing move (check > capture > king-zone pressure > pawn storm) among moves within 30cp of the engine's best.
+  - `aggressive`: popular gambit/countergambit lines decided by the bot's side (Queen's Gambit excluded) and `sideline_chance=0.15`. Out of book, `trap_move()` (see above).
 - **Profile fields used:** `serious`, `sideline_chance`, `weak_steer` (read by `weak_spot_move`) and `aggressive`.
 
 ### Chat coach (`coach.py`)
@@ -252,7 +249,8 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 - **Turning it off:** the Setup page's **In-Game Coach** box (`BotProfile.coach`, saved in `repertoire.json`) or `COACH=off` in `.env` stops the mistake and opening messages. Move analysis still runs (the engine starts whenever `COACH_LEVEL` isn't off), so accuracy, mistakes and weak spots are always recorded. `--best` / `--help` still answer when asked, and the trainer's own messages (opening announcement, book-ended notice) are unaffected.
 - **Emoji:** on by default (`COACH_EMOJI`, advanced; set off only if symbols show as boxes).
 
-### Opening Trainer (`line_drill.py`, `DrillBody.jsx`)
+### Opening Practice (`line_drill.py`, `DrillBody.jsx`; URL stays `/drill`)
+- **Today's Opening Practice** (top panel, `state.plan` from `dashboard.practice_plan(PRACTICE_MINUTES or 15)`): steps `weak` (opening group with most due spots, 2–5 min), `leak` (worst variation of the top leak, 5 min), `puzzles` (link to `/puzzles`, if due/new); extras (play Castle in the leak opening, review latest real loss); `due`, `fixed_week`, `mastered`. Start sets line + side and calls `/api/drill/start`; the `weak` step sends `weak: true`, which makes the opponent steer to due weak spots with `WEAK_FOCUS_STEER` (0.9) instead of `DRILL_WEAK_SPOT_STEER`. Done steps are kept in localStorage (`practiceDone`, today only).
 - **Setup:** pick an opening (weak openings are pinned first), a side, and a depth (move 6/8/10/12).
 - **Opponent:** plays either **Master Moves** (common replies with a share of 5% or more) or **Club Moves** (Lichess database, players rated 1800–2499 by default via `LICHESS_DB_RATINGS`). Opponents steer toward the user's weak spots with chance `DRILL_WEAK_SPOT_STEER` (0.30) per move. This is lower than in bot games, so reps still vary.
 - Starting a drill records the line in `repertoire.json` as recently trained.
@@ -267,7 +265,7 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 
 ### Game Review (`game_review.py`, `ReviewBody.jsx`)
 - **Game source:** the full game (moves, clocks, players) is fetched from Lichess `game/export/{id}`, one request per game. If Lichess can't be reached, the review falls back to the locally stored moves (only the first 30 half-moves for imported games; none for bot games) and is marked partial.
-- **Sweep:** every position is analysed for `REVIEW_SWEEP_TIME` (0.08s), with the two best moves on the user's turns. Evals become the user's winning chances (Lichess win% formula). A game takes about 10–20s.
+- **Sweep:** every position is analysed for `REVIEW_SWEEP_TIME` (0.08s), with the two best moves (both sides, so Great can be found for either player). Evals become the user's winning chances (Lichess win% formula). A game takes about 10–20s.
 - **Key moments** (at most 10):
   - `blunder` / `mistake`: the user's move dropped their winning chances by 30 / 20+ points.
   - `missed_win` tag: the user was at 75%+ and fell to 60% or below.
@@ -288,40 +286,41 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
   - **Errors:** when both models fail, or the key is rejected, the error is stored as `llm_error` and shown on the page with a Retry button. The model that answered is saved in `llm.model`.
   - **Storage:** coach results are saved inside the review (`llm`).
   - **Ask the Coach:** works on the position on the board. Moves named in the question are parsed as SAN and analysed with `root_moves`. "What goes wrong" is only given when the move is 10+ points worse than best.
-- **Board:** a chess.com-style eval bar sits beside the board. White's share is shown from White's side and follows the board's orientation. The label is the eval from White's view; `evals` are stored from White's view (`evals_pov: "white"`), and older reviews (your view) are converted in `whiteEval()`. Arrows: green for best, red for your move, blue for theirs. Move sounds (WebAudio, the same synthesised set as the Opening Trainer) play when stepping forward through the game or a line, never when going back. A "Move Sounds" toggle is remembered in localStorage (`reviewSound`).
-- **Storage:** results are saved in `game_reviews.json` (keyed by game id, with `REVIEW_VERSION`), so a game is analysed once. "Re-Analyse" forces a new run.
+- **Board:** a chess.com-style eval bar sits beside the board. White's share is shown from White's side and follows the board's orientation. The label is the eval from White's view; `evals` are stored from White's view (`evals_pov: "white"`), and older reviews (your view) are converted in `whiteEval()`. Arrows: green for best, red for your move, blue for theirs. Move sounds (WebAudio, the same synthesised set as Opening Practice) play when stepping forward through the game or a line, never when going back. A "Move Sounds" toggle is remembered in localStorage (`reviewSound`).
+- **Storage:** results are saved in `game_reviews.json` (keyed by game id, with `REVIEW_VERSION`, now 2), so a game is analysed once. A saved review of another version counts as missing, so the page re-analyses it automatically (version 2 added move labels). "Re-Analyse" forces a new run. `labels_from_saved` still gives partial labels (no Best/Great/Brilliant: older reviews stored no best moves) if an old review is read directly.
+- **Move labels** (`move_labels`, stored as `labels`, one per half-move): `c` = exactly ONE of book (the first moves found in the opening book trie), brilliant (played the engine's best move, `_is_sacrifice`: a knight or bigger left where it can be taken for at least 2 less than it's worth, mover still 50%+ after and at most 92% before), great (best move, second-best 20+ worse, mover 35%+, quiet per `_is_quiet_only_move`), best, blunder (30+ drop), mistake (20+), inaccuracy (10+), miss (a mistake/inaccuracy of 15+ where the mover had 75%+ and fell to 60% or less, or the other side had just given 20+; blunders stay blunders) or null. Drops are from the mover's view. Stacking flags: `t` (clock before the move under max(15 s, 10% of the base time)) and `s` (the user's moves inside a drift). For bad moves `bs`/`bu`/`bf` = best move SAN, UCI and FEN after it. `accuracy` = `{you, them}` (Lichess accuracy, whole game) from the sweep. `labels_full` = labels from a full analysis.
+- **Review screen (`ReviewBody.jsx`):** fits one screen with no page scrolling (user's requirement). Three columns (`.rv-grid` 230–290px / board / 290–370px; under 1080px the left column moves below, under 900px everything stacks). Sized for 100% zoom with Windows display scaling (e.g. a 1920×1080 screen at 125% = 1536×730 page, at 150% = 1280×620): board width `min(100%, 100vh - 130px)`, and the review page has a slimmer top bar and page padding (`body.rv-page`). Middle: opponent plate (name, rating, clock at this point), eval bar + board, your plate, then ONE fixed row of buttons that never appears or disappears (⏮ ◀ ▶ ⏭, ▲ previous key moment, Next Key Moment ▼; in a line ◀ ▶ step the line and Back to Game replaces the key-moment buttons). Right (`.rv-side`, viewport height): the current-move card (label, mover's chances before → after; for moments only Position Type (Title Case via `titleCase`), Engine Plan, Better + line, coach text or `threat`; slow slides; or "Best Was"; then the line buttons Show Best Line / Show Best Move / Show What Happens and More Detail = full `m.text`; while a line is shown, its clickable moves) and the move list (fills the rest, scrolls inside). Left (`.rv-left`): title, Sound toggle, per-player table (accuracy, counts of each label that occurs), eval graph, and the coach (summary, Ask About This Position, Re-Analyse). Board badges: drawn SVG discs (`Badge`; ? and ! are drawn paths, not text, so they are centred on every system) at the top-right of the moved piece's square, quality label first and time / slide stacked beside it; green arrow = best move (moment's top move or `bu`) when the played move was labelled bad or is a moment. `#ply=N` opens at a move. Keys: ← → ↑ ↓ Home End Esc. The review page has no header (only a hidden h1) and a wider shell (`shell-wide`).
 - **Links:** Setup page ("Game Review"), and a "Review" link next to "View" in the report's recent games and in the imported games table.
 
 - **Position insight (`review/position_insight.py`)**, rule-based, no engine: `diagnose(board, me)` gives `phase`, `types` (only clear patterns: IQP, hanging pawns, Carlsbad, closed centre, open centre, opposite-side castling; in endgames the endgame type), the textbook `plans` for those types (from the player's side), and `imbalances` (material, bishop pair, exchange, bad bishop = 3+ own pawns on its colour with 2+ blocked central ones, outposts, passed pawns, open files in the middlegame, thin king shelter). `plan_from_line` turns the mover's moves in the best line into merged steps (castling, winning material, attacking a more valuable or undefended piece, developing in the opening, pawn breaks, space, passed-pawn pushes, king activation, trades, outposts, rooks to open files / 7th rank, checks) plus the `wing`; `move_wing` gives the wing of the move played. Stored per moment as `insight`, `plan`, `plan_wing`, `played_wing`; `_insight_lines` adds them to the rule-based text. Reviews saved without `insight` get it on load (`get_saved`).
 - **Slow slides (`kind: "drift"`)**: `find_drifts` = windows of 6 of the player's moves where their own moves lost 12+ win% in total and 9.6+ net, none of them 20+ alone, starting from 25%+; at most 2, non-overlapping. Each becomes a moment from `ply` to `ply_end` with the best line (10 plies) and plan at its start, `your_moves` and `your_wings`. Shaded on the eval graph. Summary counts `drifts`.
-- **Moment layout:** the rule-based facts (`m.text`: chances, what went wrong, position type, usual plan, engine's plan, "Side of the Board" check, better move) are always shown first; the AI coach's text follows as "Coach:". There is no Direction or How to Think section any more (user's choice): the AI returns only `lesson` and per-moment `coach`, told not to repeat the facts and to avoid generic advice. `m.think` is still computed but not shown.
+- **Moment layout:** the current-move card shows only Position Type, Engine Plan, Better (+ line) and the coach (or engine) explanation (user's choice: shorter); the full rule-based facts (`m.text`) are behind "More Detail". There is no Direction or How to Think section any more (user's choice): the AI returns only `lesson` and per-moment `coach`, told not to repeat the facts and to avoid generic advice. `m.think` is still computed but not shown.
 - **AI coach facts** now include `position_type`, `usual_plan`, `imbalances`, `game_phase`, `engine_plan`, `engine_plan_wing`, `your_move_wing`, and for drifts a `stretch`; the system prompt asks for direction and philosophy, tied to those facts only. No tablebase (by choice).
 
 ### Weak spots (`training_log.py`)
 - A weak spot is a position plus side, with the moves expected there.
-- It is created by misses in bot games, in the Opening Trainer, and (if `IMPORT_WEAK_SPOTS=on`) in imported games.
+- It is created by misses in bot games, in Opening Practice, and (if `IMPORT_WEAK_SPOTS=on`) in imported games.
 - A spot is **mastered** after `WEAK_SPOT_MASTERED` (3) correct visits in a row. Mastered spots are no longer counted.
 
-### Report card (`web/templates/report.html`)
-- **At a Glance** (`_dashboard.html`, data from `review/dashboard.py`, `?dash=online|lichess|chesscom|castle|all`, default online). An opening = family (before ":") × your colour. Ranked only with `MIN_GAMES` (10) games that have `expected`; ranking by `pp` = 100 × (score − expected) / n. Strongest/weakest: top 3 per colour with pp > 0 / < 0. Leaks: 5 with the most negative `points` (= score − expected summed). Each leak gets `phase_gap` (phase accuracy − your overall) and `diagnosis`: `opening_prep` (you leave the book first ≥ 60% and exit eval ≤ −0.3), else the worst phase if ≤ −3, else `results`. `due_spots` = weak spots of that family/side with streak < MASTERED_STREAK. `trend` = monthly pp, last 12 months.
-- Charts are inline SVG built in Jinja (no chart library): diverging bars (`diverging` macro; labels truncated at 26 chars, full name in the `<title>` tooltip), leak bars, phase-gap bars, a monthly line (hollow dots = under 10 games, clamped at ±40 with the real value in the tooltip). Colours `--pos #5aa0d8` / `--neg #d0743a`, validated colour-blind safe on the dark surface; text stays in text colours. `from_json` Jinja filter is registered in `ui.py` for the macro data.
-- Leak buttons: `/drill?line=&side=`, `/puzzles?opening=` (`PuzzleBody` reads `initial.opening`, shows a "Show All Openings" reset), `/report/games?opening=&side=` (Lichess only).
-- All `table.rc` tables sort on header click (small script at the end of `report.html`; numbers parsed from the cell start, "—" sorts last).
-- Recent Games shows the last 15 (`build_report(engine, all_recent)`, `?recent=all` shows all; `recent_total`).
-- **Your Lichess games (vs humans)**, per opening:
-
-  | Column | Meaning |
-  |---|---|
-  | Games, W/D/L | Counts |
-  | Performance | Elo performance rating, shown as your number only |
-  | Score vs Expected | Percentage points above or below what the Elo formula predicts from the rating gaps |
-  | Book Exit | Move, who left the book, and the eval right after |
-  | Accuracy % | Lichess method, whole game |
-
-  An overall performance rating is shown above the table. Rows with few games are faded, and the small-sample caveat applies.
-- **Games vs the bot**, per opening: the same columns, but with a plain **Score** instead of Score vs Expected. The bot plays at the user's level, so 50% is par. Performance here is on the bot's own rating scale, not Lichess Elo.
-- **Recent bot games:** date, opening, colour, result, bot rating before → after, book exit, mistakes+blunders, accuracy, notes (Drill / Sideline), View, Delete.
-- **Accuracy and mistakes** show overall totals only, with no split by game phase.
+### Report card (`web/templates/report.html`, data `review/dashboard.py`)
+- The Report Card only reports (the user's view: "a teacher's report card"); practising lives in Opening Practice. No practice plan on this page.
+- **One data layer:** `dashboard.games(source, color, period, speed)` normalises Lichess, Chess.com and Castle games into one shape (`src`, `family`, `opening`, `color`, `score`, `expected`, `accuracy`, `errors`, `book_exit`, `eval12`, `ts`, `speed`, `url`, ...; Castle games also `engine`, `raw`). Sources: `all`, `real` (Lichess + Chess.com; `online` is an alias), `lichess`, `chesscom`, `castle`.
+- **Route:** `GET /report?src=&color=&period=&speed=` (`period` = days, e.g. 365/90/30; `?dash=` still accepted as `src`). `dashboard.build(...)` feeds every section; `mg = lichess_import.build_report` is only used for import state and site counts. Filter links come from the Jinja macro `fq(**changes)` (uses the implicit `kwargs`; `**kw` syntax is a TemplateSyntaxError in Jinja).
+- **Sections (ids):** `top`, catch-up box, `skills`, At a Glance (`_dashboard.html`), `losses` (Where Your Games Are Decided), `phases`, `thrown`, `clock`, `habits`, `endgames`, `all-openings` (`#openings`, `#openings-more`, `#more-cols`), `weak-spots` (`#ws-all`), `recent-games`. A sticky Jump To bar (`nav.toc`) links them.
+- **At a Glance:** an opening = family (before ":") × your colour, ranked with `MIN_GAMES` (10) games; `pp` = 100 × (score − expected) / n. Tiles include **Last 30 Days** (`pp_30` vs `pp_before`, `RECENT_DAYS`). Leaks: 5 most negative `points`; each has `phase_gap`, `diagnosis` (`opening_prep` / worst phase ≤ −3 / `results`), `worst_var` (worst variation with negative points), `due_spots`. Leak actions: Worst Variation, See the Games (not Castle), weak spots due, Practise in Opening Practice (`/drill?line=<worst var or family>&side=`). `trend` = monthly pp (no longer charted). `progress` = every month since the first game (ignores the Period filter): rolling 12-month accuracy and mistakes per game (`full` = a whole year behind the point, else hollow) (the rating chart was removed at the user's request: it mixed speeds), drawn by the `month_chart` macro in `_dashboard.html` (three small charts). The Every Ranked Opening chart was removed (it repeated Strongest/Weakest and the All Openings table).
+- **Losses** (`loss_phase`): opening if eval12 ≤ −1.5; else first of middlegame/endgame with a mistake or blunder; else opening if opening errors and eval12 < −0.5; else `none`. `losses = {total, parts[{phase, games, pct}]}`; colours opening `#5aa0d8`, middlegame `#d0743a`, endgame `#a99cc9`, none `#77736c`.
+- **All Openings:** rows from `_row()` (adds `name`, `acc_total`, `err_game`, `eval12`, `src` counts, `perf_site`). `variations`: openings by full name with `VAR_MIN` (3) games, the rest as "Other Lines"; shown as `tr.var[data-parent]` behind a ▸ `.vtog`. `_sortable.html` keeps `tr.var` rows under their parent when sorting. Extra columns (`.col-more`) behind the More Columns checkbox. Rows under `MIN_GAMES` hidden until View More. Performance is per site (`perf (games)`); eval is from the user's side. No Mistakes column by default (user's choice).
+- **Weak Spots** (`weak_spots(color)`): groups by opening × side with `due`, `mastered`, spots with `board: {fen}` and `flip`; mini boards are drawn client-side from `data-fen` (server-side SVG made the page ~1MB). `fixed_week` = mastered in the last 7 days.
+- **Recent Games:** all filtered sources, newest first, source pill; Castle rows keep championship/rehearsal/drill/sideline pills and the Delete form. 15 shown, `?recent=all` for all.
+- **Game details** (`review/game_details.py`, `dv` = 1): imported games carry `ev` (your-POV cp, start + every ply), `ph` [first middlegame ply, first endgame ply], `clk` (tenths of a second after each ply), `tc` [initial, increment], `status`, `oacc`/`oerr` (opponent accuracy/mistakes by phase), `eg` (endgame type). `analyse_game` adds them; older games get them from `lichess_import.run_catch_up` (`start("catchup")`, `/import?site=catchup`; re-downloads Lichess in one request and Chess.com month by month, Lichess analysis when present else local Stockfish, saves every 25, `dv_skip` for games no longer downloadable). No puzzles/weak spots are re-seeded by the catch-up. `dashboard.games` passes them as `g["d"]` (None without).
+- **Insights** (`review/insights.py`, `_insights.html` macros imported as `im`, cached in `ui._insights_cached` by filters + store mtime): real games with details only. Peers = opponents within `PEER_GAP` (100) in the same games. `compare_rates` / `compare_means` → bar 1–7 from z = gap / standard error (|z| < .5 → 4, < 1.5 → ±1, < 2.5 → ±2, else ±3); `MIN_CASES` 30 else no bar. Measures (grouped Gameplay / Time): Accuracy, Opening Preparation (ev at ply 24 per side, ±5 pawns cap), Tactical Awareness, Blunder Rate (blunders per 100 moves), Hard Positions (`mk` mistakes with h ≤ 2 per game), Conversion, Resourcefulness | Speed (neutral, bar = faster/slower, per-game average seconds), Flagging Skills, Clock Time Usage. Mistake causes (`mistake_cause`, `CAUSES` order: time, missed, hard (`mk.h` ≤ 2), rushed, long, relaxed, worse, normal) from `g.d.mk` facts written by `game_details.mistake_facts` (`MK_VERSION` 1; both sides; `en_prise` for hung pieces / threats; `holding_moves` = Stockfish multipv 3 within 60 cp, `MISTAKE_CHECK_TIME`); `mv` = full move list. `lichess_import._needs` = no `ev` or old `mkv`; the catch-up only adds `mv`/`mk` (no full re-analysis) to games that already have `ev`. Sections: skills per speed, wins (`decisive_phase`: phase of the move after the LAST crossing into ±200cp; "none" if never), you vs opponents by phase, mistakes (missed = your mistake right after theirs; else allowed), thrown games (+300 reached, not won; link `/review/<id>#ply=<turn+1>`), quick vs slow moves (< 2 s, after ply 8; verdict = you vs opponents per row, never quick vs slow, because quick moves are mostly easy ones), clock at move 15 (ply first+28), habits (sittings = < 30 min apart; takeaways only when gap ≥ 3 and ≥ 1.5 × 50·√(1/n1+1/n2)), endgames (`egm` = material at the endgame start from your side, pieces as sorted letters, pawn counts, bishop square colours; `endgame_kind` and `material_balance` name the rows (`EG_HELP` = hover text); rows show You Scored, Engine Expected (`win_chance` of the eval at the endgame start), difference, Won From +2, Held From −2 (no score vs expected: rating-based, meaningless once material differs); games without `egm` fall back to the old `eg` via `OLD_EG`; `MK_VERSION` 2 added `egm`, so the catch-up recomputes it from `mv`). Losses (`dashboard._losses`) use `decisive_phase` when any game has details (`rule: "eval"`), else the older `loss_phase`.
+- All Openings has Conversion / Saved (`dashboard._conversion`, 5+ cases) in More Columns; the Sources column was removed so everything fits at 1280px. Castle games have no evals: insight sections hide for `src=castle`.
+- **Hover text:** one short, plain sentence in the user's voice, like "You missed the chance to punish their mistake." No definitions packed with conditions; numbers go in the cell, not the tooltip.
+- **Wording rule (all pages):** only use words for what the chart or table doesn't already show: a definition, a number that isn't displayed, or advice. Never restate or summarise what the reader can see (no "most of your X are in Y", no "you're improving"). Leak cards show no prose diagnosis: `dashboard.leak_table` compares the opening with your average for that colour (`LEAK_METRICS`, two groups: Opening / Rest of the Game; `_practical` adds clock at move 15 and blunders per 100 moves).
+- Leak cards show a small board (`dashboard.typical_position`: deepest move sequence shared by 35%+ of the leak's games, from the worst variation when it has 5+ games; flipped for Black; last move highlighted).
+- **Report Card wording:** headings, labels and buttons in Title Case; full sentences (notes, diagnoses, takeaways, empty states) in plain sentence case, written like a person talking: short sentences, `because`/`so`, no em dashes or semicolons, no jargon. Keep footnotes to what the reader needs.
+- Charts are inline SVG built in Jinja (`_charts.html`), colours `--pos #5aa0d8` / `--neg #d0743a` (colour-blind safe on the dark surface); `from_json` filter registered in `ui.py`. All `table.rc` tables sort on header click.
+- Records: training_log games carry `engine` ("stockfish" default, `training_log.engine_of`); Castle ratings and performance are per engine.
 
 ### Opening book
 - **`opening_book.json`** is a trie of nodes:
@@ -435,9 +434,11 @@ The user copies the new files over the project folder, so anything shipped overw
 | `DRAW_QUIET_MOVES` / `DRAW_OFFER_GAP` | 10 / 20 | offer only after this many moves without capture/pawn move; wait this long after a decline |
 | `RESIGN` / `RESIGN_CP` / `RESIGN_MOVES` | on / -1000 / 3 | bot resigns hopeless positions you can win easily |
 | `TOURNAMENT_WINS` / `TOURNAMENT_CLOCK_MINUTES` / `TOURNAMENT_CLOCK_INCREMENT` | 3 / 30 / 0 | championship format |
+| `TOURNAMENT_LEVEL_UP` | 50 | championship games: bot plays this far above its rating (Stockfish and Maia); results scored vs the level played |
+| `AGGRESSIVE_RISK` / `AGGRESSIVE_THINK` | 150 / 1.5 | Aggressive style: max cp a trap may cost vs the normal move; seconds of checking per move |
 | `SIDELINE_CHANCE` | 0.12 | bot Sideline mode |
 | `WEAK_SPOT_STEER` / `WEAK_SPOT_MASTERED` | 0.75 / 3 | bot games, weak spots |
-| `DRILL_WEAK_SPOT_STEER` / `DRILL_SIDELINE_CHANCE` | 0.30 / 0.25 | Opening Trainer |
+| `DRILL_WEAK_SPOT_STEER` / `DRILL_SIDELINE_CHANCE` | 0.30 / 0.25 | Opening Practice |
 | `AUTO_DEEPEN` / `AUTO_DEEPEN_MAX_REQUESTS` | on / 300 | openings/book_deepening |
 | `IMPORT_MAX` / `IMPORT_WORKERS` / `IMPORT_ANALYSIS_TIME` / `IMPORT_WEAK_SPOTS` | 0 / 3 / 0.05 / on | review/lichess_import (workers and time also Deep Scout) |
 | `SCOUT_QUICK_GAMES` / `SCOUT_DEEP_MONTHS` / `SCOUT_DEEP_MAX` | 0 / 0 / 0 (no limit) | review/scout |
@@ -480,4 +481,4 @@ When adding a setting: give it a default in code, add it to this table and READM
 - **No phase split** in accuracy or mistake stats on the report.
 - **Front-end changes** go in `frontend/src/*.jsx`. Rebuild `bundle.js` afterwards. Templates share CSS via `_style.html` and table macros via `_report_macros.html`.
 - **Keep this file current.** Update CLAUDE.md in the same change whenever a feature, route, setting or data file changes.
-- **Tests:** run `pytest` after backend changes. To test the event loop and Opening Trainer without network access, patch `trainer.client`, `robust_stream_incoming_events` and `create_challenge` with fakes.
+- **Tests:** run `pytest` after backend changes. To test the event loop and Opening Practice without network access, patch `trainer.client`, `robust_stream_incoming_events` and `create_challenge` with fakes.

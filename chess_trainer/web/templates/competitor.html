@@ -120,7 +120,7 @@
           <div><b>{{ r.family }}</b> <span class="muted">They Play {{ r.color|title }}</span>{{ low(r.low) }}</div>
           <div class="muted" style="font-size:13px">{{ r.games }} Games &middot; {{ r.w }} W / {{ r.d }} D / {{ r.l }} L &middot; {{ pp(r.pp) }} vs Expected
             {% if drill %}&middot; {% if r.yours %}You've Played It {{ r.yours }} Times{% else %}Not in Your Imported Games{% endif %}{% endif %}</div>
-          {% if drill %}<a class="btn btn-ghost" href="/drill?line={{ r.family|urlencode }}&side={{ r.your_color }}">Drill It in Opening Trainer</a>{% endif %}
+          {% if drill %}<a class="btn btn-ghost" href="/drill?line={{ r.family|urlencode }}&side={{ r.your_color }}">Drill It in Opening Practice</a>{% endif %}
           <a class="btn btn-ghost" href="/competitors/{{ pid }}/games?color={{ r.color }}&family={{ r.family|urlencode }}">See Their {{ r.games }} Games</a>
         </div>
       {%- endmacro %}
@@ -136,7 +136,7 @@
               <div class="muted" style="font-size:13px">Lands In: <b>{{ p.opening }}</b> &middot; They Go Along {{ p.reach }}% of the Time
                 &middot; Expected for Them: {{ pp(p.value) }} vs Expected &middot; {{ p.games }} Games Reach the End{{ low(p.low) }}</div>
               {% if p.alts %}<div class="muted" style="font-size:13px">If They Deviate: {% for a in p.alts %}{{ a.move }} ({{ a.share }}%) {{ pp(a.pp) }}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
-              <a class="btn btn-ghost" href="/drill?line={{ p.family|urlencode }}&side={{ yc }}">Drill It in Opening Trainer</a>
+              <a class="btn btn-ghost" href="/drill?line={{ p.family|urlencode }}&side={{ yc }}">Drill It in Opening Practice</a>
               <a class="btn btn-ghost" href="/competitors/{{ pid }}/games?color={{ 'black' if yc == 'white' else 'white' }}&moves={{ p.ucis|join(',') }}">See Their {{ p.games }} Games</a>
             </div>
           {% else %}<p class="dash-note">Not Enough Games for a Reliable Move Order Yet.</p>{% endfor %}

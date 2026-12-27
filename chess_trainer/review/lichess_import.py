@@ -37,6 +37,7 @@ import chess.engine
 import requests
 
 from chess_trainer.review import analysis_stats as stats
+from chess_trainer.review import game_details
 
 from chess_trainer.config import data_path
 STORE_FILE = data_path("my_games.json", "MY_GAMES_FILE")
@@ -54,6 +55,117 @@ def site_of(g: dict) -> str:
     return g.get("site") or "lichess"
 _lock = threading.Lock()
 _store_lock = threading.Lock()
+
+
+# ---- one-time catch-up: full details for games imported before they were kept -----------
+def _mistake_think() -> float:
+    try:
+        return float(_env("MISTAKE_CHECK_TIME", "0.1") or 0.1)
+    except ValueError:
+        return 0.1
+
+
+def _needs(g: dict) -> bool:
+    return not g.get("dv_skip") and ("ev" not in g or g.get("mkv") != game_details.MK_VERSION)
+
+
+def needs_details(store: Optional[dict] = None) -> int:
+    store = store or load_store()
+    return sum(1 for g in store["games"].values() if _needs(g))
+
+
+def _details_for_raw(raw: dict, my_side: str, stockfish: Optional[str], think: float,
+                     have: Optional[dict] = None) -> Optional[dict]:
+    """Eval line, clocks and the rest for one game (no puzzles, no weak spots - those exist already).
+    A game that already has its eval line only gets the move list and the mistake facts."""
+    my_color = chess.WHITE if my_side == "white" else chess.BLACK
+    board = chess.Board()
+    moves = []
+    try:
+        for san in (raw.get("moves") or "").split():
+            mv = board.parse_san(san)
+            moves.append(mv)
+            board.push(mv)
+    except ValueError:
+        return None
+    if len(moves) < 4:
+        return None
+    eng = _engine(stockfish) if stockfish else None
+    ev = (have or {}).get("ev")
+    if ev and len(ev) == len(moves) + 1:
+        return {"mv": [m.uci() for m in moves],
+                "mk": game_details.mistake_facts(moves, ev, my_color, eng, _mistake_think()),
+                "mkv": game_details.MK_VERSION,
+                "egm": game_details.endgame_material_from_moves(moves, ((have or {}).get("ph") or [None, None])[1],
+                                                                my_color)}
+    got = _lichess_evals(raw, len(moves))
+    if got is None:
+        if not stockfish:
+            return None
+        got = _local_evals(moves, stockfish, think, my_color)
+    evals, _best = got
+    return game_details.build(raw, moves, evals, stats.phases_for_moves(moves), my_color, eng, _mistake_think())
+
+
+def run_catch_up() -> str:
+    """Re-fetch older games (Lichess: one request; Chess.com: one per month) and add their
+    details. Resumable: games that already have them are skipped, progress is saved every 25."""
+    from chess_trainer.bot.trainer import STOCKFISH_PATH
+    store = load_store()
+    need = {gid: g for gid, g in store["games"].items() if _needs(g)}
+    if not need:
+        return "All Games Already Have Full Details."
+    think = float(_env("IMPORT_ANALYSIS_TIME", "0.05") or 0.05)
+    workers = max(1, int(_env("IMPORT_WORKERS", "3") or 3))
+    raws = []
+    if any(site_of(g) == "lichess" for g in need.values()):
+        username = (_env("LICHESS_USERNAME", "") or "").strip()
+        if username:
+            STATE.update(stage="Downloading Lichess Games Again", done=0, total=0)
+            perf = _env("IMPORT_PERF", "blitz,rapid,classical").replace(" ", "")
+            raws += [r for r in download(username, os.getenv("LICHESS_BOT_TOKEN"), 0, perf, 0) if r.get("id") in need]
+    if any(site_of(g) == "chesscom" for g in need.values()):
+        username = (os.getenv("CHESSCOM_USERNAME") or "").strip()
+        if username:
+            from chess_trainer.review import chesscom_import as cc
+            from chess_trainer.openings import lichess_openings_explorer as book_mod
+            perf = _env("IMPORT_PERF", "blitz,rapid,classical").replace(" ", "")
+            for g in cc.download(username, {}, perf, 0, {}):   # empty store = every month
+                if cc.game_id(g.get("url")) in need:
+                    raw = cc.to_raw(g, book_mod._LOCAL_BOOK)
+                    if raw:
+                        raws.append(raw)
+    found = {r["id"] for r in raws}
+    for gid in need:
+        if gid not in found:
+            store["games"][gid]["dv_skip"] = True   # no longer downloadable: don't retry
+            store["games"][gid].setdefault("mkv", game_details.MK_VERSION)
+    STATE.update(stage="Adding Details to Older Games", done=0, total=len(raws))
+
+    def work(raw):
+        try:
+            return raw["id"], _details_for_raw(raw, need[raw["id"]]["color"], STOCKFISH_PATH, think, need[raw["id"]])
+        except Exception as e:
+            print(f"[catch-up] game {raw.get('id')} skipped: {e}")
+            return raw["id"], None
+
+    added = 0
+    try:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for i, (gid, d) in enumerate(pool.map(work, raws), start=1):
+                STATE["done"] = i
+                if d:
+                    store["games"][gid].update(d)
+                    added += 1
+                elif "ev" not in store["games"][gid]:
+                    store["games"][gid]["dv_skip"] = True
+                if i % 25 == 0:
+                    _save_store(store)
+                    print(f"[catch-up] {i}/{len(raws)}")
+    finally:
+        close_engines()
+        _save_store(store)
+    return f"Added Details to {added} Older Games."
 
 
 def _env(name, default):
@@ -360,6 +472,8 @@ def analyse_game(raw: dict, username: str, trie, db, stockfish: Optional[str], t
         "eval12": eval12,
         "book_exit": exit_info,
         "moves": [m.uci() for m in moves[:30]],
+        **game_details.build(raw, moves, evals, phases, my_color, _engine(stockfish) if stockfish else None,
+                             _mistake_think()),
     }
 
 
@@ -436,7 +550,7 @@ def run_import() -> None:
 
 def start(site: str = "lichess") -> str:
     """Run one import at a time (both sites write the same store)."""
-    site = site if site in SITES else "lichess"
+    site = site if site in SITES or site == "catchup" else "lichess"
     with _lock:
         if STATE["running"]:
             return "Import Already Running."
@@ -444,7 +558,9 @@ def start(site: str = "lichess") -> str:
 
     def job():
         try:
-            if site == "chesscom":
+            if site == "catchup":
+                STATE.update(message=f"Catch-Up Finished. {run_catch_up()}", ok=True)
+            elif site == "chesscom":
                 from chess_trainer.review import chesscom_import
                 note = chesscom_import.run_import()
                 STATE.update(message=f"Chess.com Import Finished. {note}", ok=True)
@@ -453,7 +569,7 @@ def start(site: str = "lichess") -> str:
                 n = sum(1 for g in load_store()["games"].values() if site_of(g) == site)
                 STATE.update(message=f"{SITES[site]} Import Finished: {n} {SITES[site]} Games.", ok=True)
         except Exception as e:
-            STATE.update(message=f"{SITES[site]} Import Failed: {e}", ok=False)
+            STATE.update(message=f"{SITES.get(site, 'Catch-Up')} Import Failed: {e}", ok=False)
             print(f"[import] FAILED: {e}")
         finally:
             STATE.update(running=False, stage=None)

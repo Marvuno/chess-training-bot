@@ -481,9 +481,20 @@ def drill_page() -> str:
         names = [pick] + [n for n in names if n != pick]
     if request.args.get("side") in ("white", "black"):
         side = request.args["side"]
+    plan = None
+    try:  # Today's Opening Practice (PRACTICE_MINUTES, default 15)
+        from chess_trainer.review import dashboard
+        plan = dashboard.practice_plan(int(os.getenv("PRACTICE_MINUTES") or 15))
+    except Exception as e:
+        print(f"[practice] plan unavailable: {e}")
     return render_template("drill.html", state={
-        "ticked": names, "openings": openings, "side": side,
+        "ticked": names, "openings": openings, "side": side, "plan": plan,
     }, **setup_status())
+
+
+def _drill_source(d: dict) -> str:
+    """'master' or 'club', plus '+weak' when Opening Practice's weak-spot step asks for weak-spot focus."""
+    return ("club" if d.get("source") == "club" else "master") + ("+weak" if d.get("weak") else "")
 
 
 @app.route("/api/drill/start", methods=["POST"])
@@ -492,7 +503,7 @@ def drill_start():
     d = request.get_json(force=True) or {}
     res = line_drill.start(d.get("target", ""), d.get("side", "white"), int(d.get("plies", 20)),
                            bool(d.get("memorize")), float(d.get("offbeat") or 0),
-                           "club" if d.get("source") == "club" else "master", bool(d.get("at_end")))
+                           _drill_source(d), bool(d.get("at_end")))
     if not res.get("error"):
         try:
             label, path = line_drill.resolve(d.get("target", ""))
@@ -515,7 +526,7 @@ def drill_move():
                                    d.get("moves") or [], d.get("move", ""), bool(d.get("retry")),
                                    bool(d.get("memorize")), float(d.get("offbeat") or 0),
                                    d.get("top3", True) is not False,
-                                   "club" if d.get("source") == "club" else "master"))
+                                   _drill_source(d)))
 
 
 @app.route("/api/drill/prep")
@@ -747,17 +758,44 @@ def api_review_ask(game_id):
 
 @app.route("/report")
 def report() -> str:
-    from chess_trainer.training import training_log
-    from chess_trainer.review import lichess_import
-    eng = request.args.get("engine", "")
-    eng = eng if eng in ("stockfish", "maia") else ""
-    from chess_trainer.review import dashboard
-    dash = dashboard.build(request.args.get("dash", "online"))
-    return render_template("report.html", d=dash, r=training_log.build_report(eng, request.args.get("recent") == "all"),
-                           mg=lichess_import.build_report(site=request.args.get("site", "")),
-                           chesscom_user=(os.getenv("CHESSCOM_USERNAME") or "").strip(),
-                           mg_side=request.args.get("side", "") if request.args.get("side") in ("white", "black") else "",
-                           **setup_status())
+    from chess_trainer.review import lichess_import, dashboard
+    # one set of filters for the whole page (?src=all|real|lichess|chesscom|castle&color=&period=&speed=)
+    dash = dashboard.build(request.args.get("src") or request.args.get("dash") or "all", request.args.get("color", ""),
+                           request.args.get("period", ""), request.args.get("speed", ""))
+    ins = _insights_cached(*[request.args.get(k, "") for k in ("src", "color", "period", "speed")])
+    store = lichess_import.load_store()
+    pending = [g for g in store["games"].values() if lichess_import._needs(g)]
+    try:
+        think = float(os.getenv("IMPORT_ANALYSIS_TIME") or 0.05)
+        workers = max(1, int(os.getenv("IMPORT_WORKERS") or 3))
+    except ValueError:
+        think, workers = 0.05, 3
+    local_plies = sum(int(g.get("plies") or 70) + 1 for g in pending if g.get("source") != "lichess" and "ev" not in g)
+    checks = 6 * len(pending) * float(os.getenv("MISTAKE_CHECK_TIME") or 0.1)   # ~6 mistakes a game, both sides
+    catch_minutes = max(1, round((local_plies * think * 1.3 + checks) / workers / 60))
+    from chess_trainer.review import insights
+    # mg: import state and per-site game counts only
+    return render_template("report.html", d=dash, mg=lichess_import.build_report(site=request.args.get("site", "")),
+                           ins=ins, needs_details=len(pending), catch_minutes=catch_minutes, peer_gap=insights.peer_gap(),
+                           chesscom_user=(os.getenv("CHESSCOM_USERNAME") or "").strip(), **setup_status())
+
+
+_INSIGHTS_CACHE: dict = {}
+
+
+def _insights_cached(src: str, color: str, period: str, speed: str) -> dict:
+    """review/insights.build is a few seconds on thousands of games: reuse it until a store changes."""
+    from chess_trainer.review import dashboard, insights, lichess_import
+    try:
+        stamp = os.path.getmtime(lichess_import.STORE_FILE)
+    except OSError:
+        stamp = 0
+    key = (src or "all", color, period, speed, stamp)
+    if key not in _INSIGHTS_CACHE:
+        if len(_INSIGHTS_CACHE) > 40:
+            _INSIGHTS_CACHE.clear()
+        _INSIGHTS_CACHE[key] = insights.build(dashboard.games(src or "all", color, period, speed))
+    return _INSIGHTS_CACHE[key]
 
 
 @app.route("/report/games")

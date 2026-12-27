@@ -43,7 +43,7 @@ REVIEW_FILE = data_path("game_reviews.json", "REVIEW_FILE")
 SWEEP_TIME = float(os.getenv("REVIEW_SWEEP_TIME", "0.08"))
 DEEP_TIME = float(os.getenv("REVIEW_DEEP_TIME", "0.8"))
 MAX_MOMENTS = 10
-REVIEW_VERSION = 1
+REVIEW_VERSION = 2  # 2: per-move labels; older reviews re-analyse when opened
 
 _LOCK = threading.Lock()
 JOBS: Dict[str, dict] = {}  # game id -> {"status", "progress", "error"}
@@ -84,7 +84,133 @@ def get_saved(game_id: str) -> Optional[dict]:
                     m["text"] = list(m.get("text") or []) + _insight_lines(m)
             ms.append(m)
         r = dict(r, moments=ms)
-    return _drop_obvious_only_moves(r)
+    r = _drop_obvious_only_moves(r)
+    if "labels" not in r:
+        r = dict(r, labels=labels_from_saved(r), labels_full=False)
+    return r
+
+
+# ---- per-move labels (like Chess.com's review) -----------------------------------------------
+# One quality label per move, from the mover's point of view (never two of them at once):
+#   book, brilliant (!!), great (!), best (star), inaccuracy (?!), mistake (?), miss (x), blunder (??)
+# Moves that lose under 10% winning chances and aren't the engine's top move get no quality label.
+# Two extra markers can stack on top: "t" = played in time trouble, "s" = part of a slow slide.
+PIECE_VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
+
+
+def _book_plies(moves: List[chess.Move]) -> int:
+    """How many opening moves are in your opening book (Lichess master names)."""
+    try:
+        from chess_trainer.openings import lichess_openings_explorer as book_mod
+        node = book_mod._LOCAL_BOOK
+    except Exception:
+        node = None
+    k = 0
+    for mv in moves:
+        node = ((node or {}).get("children") or {}).get(mv.uci())
+        if not node:
+            break
+        k += 1
+    return k
+
+
+def _is_sacrifice(board: chess.Board, mv: chess.Move) -> bool:
+    """The moved piece (knight or bigger) is left where it can be taken for less than it is worth."""
+    piece = board.piece_at(mv.from_square)
+    if not piece or piece.piece_type in (chess.PAWN, chess.KING):
+        return False
+    val = PIECE_VALUE[piece.piece_type]
+    cap = board.piece_at(mv.to_square)
+    got = PIECE_VALUE[cap.piece_type] if cap else (1 if board.is_en_passant(mv) else 0)
+    if mv.promotion:
+        return False
+    after = board.copy(stack=False)
+    after.push(mv)
+    attackers = after.attackers(not piece.color, mv.to_square)
+    if not attackers or val - got < 2:
+        return False
+    cheapest = min(PIECE_VALUE[after.piece_at(sq).piece_type] or 99 for sq in attackers)
+    defended = bool(after.attackers(piece.color, mv.to_square))
+    return cheapest < val or not defended
+
+
+def move_labels(boards, moves, wps, best_uci, second_wp, me, clocks, clock_init, moments) -> List[dict]:
+    """[{c: label or None, t: time trouble, s: slow slide, bs/bu/bf: best move SAN/UCI/FEN when it was missed}]."""
+    n = len(moves)
+    book = _book_plies(moves)
+    slide = set()
+    for m in moments or []:
+        if m.get("kind") == "drift":
+            for i in range(m["ply"], (m.get("ply_end") if m.get("ply_end") is not None else m["ply"]) + 1):
+                if i < n and boards[i].turn == me:
+                    slide.add(i)
+    out = []
+    for i in range(n):
+        b, mv = boards[i], moves[i]
+        mine = b.turn == me
+        pov = (lambda v: v) if mine else (lambda v: 100 - v)
+        before, after = pov(wps[i]), pov(wps[i + 1])
+        drop = before - after
+        best = best_uci[i] if best_uci else None
+        played_best = best is not None and best == mv.uci()
+        sec = second_wp[i] if second_wp else None
+        sec = pov(sec) if sec is not None else None
+        c = None
+        if i < book:
+            c = "book"
+        elif played_best:
+            c = "best"
+            if _is_sacrifice(b, mv) and after >= 50 and before <= 92:
+                c = "brilliant"
+            elif (sec is not None and before - sec >= 20 and before >= 35
+                  and _is_quiet_only_move(b, best, moves, i)):
+                c = "great"
+        elif drop >= 30:
+            c = "blunder"
+        elif drop >= 20:
+            c = "mistake"
+        elif drop >= 10:
+            c = "inaccuracy"
+        # a missed chance: you were winning (or they had just erred) and let it go - shown as Miss, not as
+        # a Mistake / Inaccuracy (a Blunder stays a Blunder)
+        if c in ("mistake", "inaccuracy") and drop >= 15:
+            had_win = before >= 75 and after <= 60
+            punish = i >= 1 and (pov(wps[i]) - pov(wps[i - 1])) >= 20
+            if had_win or punish:
+                c = "miss"
+        lab = {"c": c}
+        if clocks and clock_init and i < len(clocks):
+            prev = clocks[i - 2] / 100 if i >= 2 else float(clock_init)
+            if prev < max(15.0, 0.1 * clock_init):
+                lab["t"] = 1
+        if i in slide:
+            lab["s"] = 1
+        if c in ("inaccuracy", "mistake", "miss", "blunder") and best:
+            try:
+                bm = chess.Move.from_uci(best)
+                lab["bs"] = coach_mod.move_label(b, bm)
+                lab["bu"] = best
+                nb = b.copy(stack=False)
+                nb.push(bm)
+                lab["bf"] = nb.fen()
+            except ValueError:
+                pass
+        out.append(lab)
+    return out
+
+
+def labels_from_saved(r: dict) -> List[dict]:
+    """Labels for a review saved before labels existed: no engine best moves were stored, so
+    Best / Great / Brilliant can't be given (a Re-Analyse adds them)."""
+    try:
+        moves = [chess.Move.from_uci(u) for u in r.get("ucis", [])]
+        boards = [chess.Board(f) for f in r["fens"]]
+        me = chess.WHITE if r.get("color") == "white" else chess.BLACK
+        clocks = [c * 100 for c in r.get("clock_left") or []]
+        return move_labels(boards, moves, r["wp"], None, None, me, clocks, r.get("clock_initial"), r.get("moments"))
+    except Exception as e:
+        print(f"[review] labels skipped: {e}")
+        return []
 
 
 def _drop_obvious_only_moves(r: dict) -> dict:
@@ -338,7 +464,7 @@ def review_game(game_id: str) -> dict:
                 best_uci.append(None)
                 second_wp.append(None)
                 continue
-            mpv = 2 if b.turn == me else 1
+            mpv = 2
             infos = eng.analyse(b, chess.engine.Limit(time=SWEEP_TIME), multipv=mpv, game=object())
             if isinstance(infos, dict):
                 infos = [infos]
@@ -415,6 +541,15 @@ def review_game(game_id: str) -> dict:
 
     # clocks per ply (seconds left after the move)
     clock_left = [round(c / 100) for c in clocks] if clocks else []
+    labels = move_labels(boards, moves, wps, best_uci, second_wp, me, clocks, clock_init, moments)
+    acc = {}
+    try:
+        white_cps = [c if me == chess.WHITE else -c for c in cps]
+        phases = stats.phases_for_moves(moves)
+        for side, col in (("you", me), ("them", not me)):
+            acc[side] = stats.game_accuracy(white_cps, col, phases).get("total")
+    except Exception as e:
+        print(f"[review] accuracy skipped: {e}")
 
     review = {
         "version": REVIEW_VERSION, "id": game_id, "color": color,
@@ -427,6 +562,7 @@ def review_game(game_id: str) -> dict:
         "wp": wps, "evals": [_fmt_eval(c if me == chess.WHITE else -c) for c in cps], "evals_pov": "white", "clock_left": clock_left,
         "clock_initial": clock_init, "clock_increment": clock_inc,
         "moments": moments, "summary": _summary(moments, me),
+        "labels": labels, "accuracy": acc, "labels_full": True,
         "created": int(time.time()),
     }
     _add_llm(game_id, review)

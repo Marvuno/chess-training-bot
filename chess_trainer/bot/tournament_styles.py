@@ -1,11 +1,12 @@
 """How each tournament AI style sets up a game and picks moves.
 
 ``apply_style(profile, info)`` narrows a game's BotProfile copy before the
-opening is chosen; ``aggressive_move`` replaces the engine's move choice for
-the Aggressive style.
+opening is chosen; ``trap_move`` lets the Aggressive style swap its normal move
+for a sharper practical try.
 """
 from __future__ import annotations
 
+import os
 import random
 from typing import List, Optional
 
@@ -14,7 +15,6 @@ import chess.engine
 
 GAMBIT_WORDS = ("gambit", "countergambit")
 NOT_REALLY_GAMBITS = ("queens gambit", "queens gambit declined", "queens gambit accepted")
-AGGRESSIVE_MARGIN = 30   # cp: a forcing move may cost at most this much
 
 
 def _options_to_profile(profile, options: List[dict]) -> None:
@@ -152,46 +152,115 @@ def _forcing_score(board: chess.Board, move: chess.Move) -> int:
     return score
 
 
-def aggressive_move(engine, board: chess.Board, move_time: float) -> Optional[str]:
-    """Among moves within AGGRESSIVE_MARGIN of the engine's best, the most forcing."""
+# ---- Aggressive: practical "trap" moves at the bot's normal strength -----------------------------
+# The bot first picks its normal move (Elo-limited Stockfish, or Maia). Then it looks at sharp
+# alternatives and plays one when, given how YOU are likely to answer, it does better on average -
+# even if it is objectively a bit worse. Limits keep it at its normal strength:
+TRAP_RISK = int(os.getenv("AGGRESSIVE_RISK") or 150)        # may be up to this many cp worse than its normal move
+TRAP_UPCAP = 40                                            # never more than this many cp better (no strength boost)
+TRAP_FLOOR = -250                                          # never steer into a clearly lost position
+TRAP_EDGE = 15                                             # a trap must beat the normal move by this much
+TRAP_THINK = float(os.getenv("AGGRESSIVE_THINK") or 1.5)    # seconds per move for all the checking
+FORCING_BONUS = 8                                          # cp per forcing point (check, capture, king attack)
+MAX_SHARP = 6
+# Maia lists likely human moves best-first without probabilities: weights by rank
+RANK_WEIGHTS = (0.45, 0.2, 0.12, 0.08, 0.05)
+# Without Maia: chance a human at club level goes wrong when only N replies hold the position
+ONLY_MOVE_ERROR = {1: 0.45, 2: 0.30, 3: 0.18}
+
+
+def _cp(score, turn) -> int:
+    return max(-1500, min(1500, score.pov(turn).score(mate_score=10000)))
+
+
+def sharp_moves(board: chess.Board, limit: int = MAX_SHARP) -> List[chess.Move]:
+    """The most forcing legal moves: checks, captures (sacrifices included), king attacks, pawn storms."""
+    scored = [(m, _forcing_score(board, m)) for m in board.legal_moves]
+    scored = [(m, f) for m, f in scored if f >= 2]
+    scored.sort(key=lambda mf: -mf[1])
+    return [m for m, _ in scored[:limit]]
+
+
+def _replies_value(analyser, board_after: chess.Board, bot: chess.Color, per: float,
+                   predict=None) -> Optional[tuple]:
+    """(objective cp, practical cp) for the bot after one of its candidate moves.
+    objective = against your best reply; practical = averaged over how you're likely to reply."""
+    if board_after.is_game_over():
+        res = board_after.result()
+        v = 10000 if res == ("1-0" if bot == chess.WHITE else "0-1") else 0 if res == "1/2-1/2" else -10000
+        return v, v
     try:
-        infos = engine.analyse(board, chess.engine.Limit(time=move_time), multipv=4)
+        best = analyser.analyse(board_after, chess.engine.Limit(time=per), multipv=4)
     except Exception as e:
         print(f"[aggressive] analysis failed: {e}")
         return None
-    if isinstance(infos, dict):
-        infos = [infos]
-    cands = []
-    for inf in infos:
-        pv = inf.get("pv") or []
-        if not pv:
+    best = best if isinstance(best, list) else [best]
+    lines = [(i["pv"][0], -_cp(i["score"], board_after.turn)) for i in best if i.get("pv")]   # bot's view
+    if not lines:
+        return None
+    objective = lines[0][1]
+    if predict is not None:
+        likely = predict(board_after) or []
+        known = dict((m.uci(), v) for m, v in lines)
+        todo = [chess.Move.from_uci(u) for u in likely if u not in known]
+        if todo:
+            try:
+                more = analyser.analyse(board_after, chess.engine.Limit(time=per), multipv=len(todo), root_moves=todo)
+                more = more if isinstance(more, list) else [more]
+                for i in more:
+                    if i.get("pv"):
+                        known[i["pv"][0].uci()] = -_cp(i["score"], board_after.turn)
+            except Exception as e:
+                print(f"[aggressive] reply check failed: {e}")
+        weights = list(zip(likely, RANK_WEIGHTS))
+        mass = sum(w for u, w in weights if u in known)
+        practical = sum(w * known[u] for u, w in weights if u in known) + (1 - mass) * objective
+        return objective, practical
+    # no Maia: how many of your replies hold (within 60 cp of your best)?
+    holding = sum(1 for _, v in lines if v <= objective + 60)
+    p_err = ONLY_MOVE_ERROR.get(holding, 0.08) if len(lines) >= 3 else 0.0
+    worse = [v for _, v in lines if v > objective + 60]
+    gain = min(300, (min(worse) - objective)) if worse else 0
+    return objective, objective + p_err * gain
+
+
+def trap_move(board: chess.Board, normal: str, analyser, predict=None,
+              extra: Optional[List[str]] = None) -> Optional[str]:
+    """Aggressive style. ``normal`` = the move the bot would play anyway (at its set strength).
+    Returns a sharper move when it's the better practical try within the limits, else None.
+    ``predict(board) -> [uci, ...]``: your likely replies (Maia at your rating), best guess first."""
+    if analyser is None:
+        return None
+    bot = board.turn
+    cands = [chess.Move.from_uci(normal)]
+    for m in sharp_moves(board) + [chess.Move.from_uci(u) for u in (extra or [])]:
+        if m not in cands and m in board.legal_moves:
+            cands.append(m)
+    if len(cands) == 1:
+        return None
+    per = max(0.03, TRAP_THINK / (2 * len(cands)))
+    scored = []
+    for m in cands:
+        b = board.copy(stack=False)
+        b.push(m)
+        v = _replies_value(analyser, b, bot, per, predict)
+        if v is None:
+            if m.uci() == normal:
+                return None
             continue
-        cp = inf["score"].pov(board.turn).score(mate_score=10000)
-        cands.append((pv[0], cp))
-    if not cands:
+        scored.append((m, v[0], v[1] + FORCING_BONUS * _forcing_score(board, m)))
+    base = next((x for x in scored if x[0].uci() == normal), None)
+    if base is None:
         return None
-    best_cp = cands[0][1]
-    ok = [(m, cp) for m, cp in cands if best_cp - cp <= AGGRESSIVE_MARGIN]
-    ok.sort(key=lambda mc: (-_forcing_score(board, mc[0]), -mc[1]))
-    return ok[0][0].uci()
-
-
-def aggressive_maia_move(candidates, stockfish, board: chess.Board) -> Optional[str]:
-    """Maia + Aggressive: among Maia's likely human moves, the most forcing one that
-    Stockfish says loses at most AGGRESSIVE_MARGIN versus the best of them."""
-    if not candidates or stockfish is None:
+    _, obj0, score0 = base
+    ok = [(m, obj, sc) for m, obj, sc in scored
+          if m.uci() != normal and obj >= obj0 - TRAP_RISK and obj <= obj0 + TRAP_UPCAP
+          and (obj >= TRAP_FLOOR or obj >= obj0)]
+    if not ok:
         return None
-    try:
-        roots = [chess.Move.from_uci(u) for u in candidates]
-        infos = stockfish.analyse(board, chess.engine.Limit(time=0.3), multipv=len(roots), root_moves=roots)
-    except Exception as e:
-        print(f"[aggressive] maia check failed: {e}")
+    m, obj, sc = max(ok, key=lambda x: x[2])
+    if sc < score0 + TRAP_EDGE:
         return None
-    infos = infos if isinstance(infos, list) else [infos]
-    cands = [(i["pv"][0], i["score"].pov(board.turn).score(mate_score=10000)) for i in infos if i.get("pv")]
-    if not cands:
-        return None
-    best_cp = max(cp for _, cp in cands)
-    ok = [(m, cp) for m, cp in cands if best_cp - cp <= AGGRESSIVE_MARGIN]
-    ok.sort(key=lambda mc: (-_forcing_score(board, mc[0]), -mc[1]))
-    return ok[0][0].uci()
+    print(f"[aggressive] trap {board.san(m)} (objective {obj:+d}, practical {sc:+.0f}) "
+          f"instead of {board.san(chess.Move.from_uci(normal))} ({obj0:+d}, {score0:+.0f})")
+    return m.uci()

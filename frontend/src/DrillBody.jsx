@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 const BOT = (typeof window !== "undefined" && window.BOT_NAME) || "Castle";
 
-// Cburnett piece images (see static/pieces/README.txt)
+// Fresca piece images (see static/pieces/README.txt)
 const pieceSrc = (p) => `/static/pieces/${p === p.toUpperCase() ? "w" : "b"}${p.toUpperCase()}.svg`;
 const FILES = "abcdefgh";
 
@@ -100,6 +100,16 @@ export default function DrillBody({ initial }) {
   const [sideline, setSideline] = useState(false);
   const offbeat = sideline ? 1 : 0;
   const [source, setSource] = useState("master");
+  const [weakFocus, setWeakFocus] = useState(false);   // Opening Practice's weak-spot step
+  const [planDone, setPlanDone] = useState(() => {
+    try { const v = JSON.parse(localStorage.getItem("practiceDone") || "{}"); return v.day === new Date().toDateString() ? v.done : []; }
+    catch (e) { return []; }
+  });
+  const markDone = (k) => {
+    const next = planDone.includes(k) ? planDone : planDone.concat([k]);
+    setPlanDone(next);
+    try { localStorage.setItem("practiceDone", JSON.stringify({ day: new Date().toDateString(), done: next })); } catch (e) { /* ignore */ }
+  };
   const [top3, setTop3] = useState(true);
   const [sound, setSound] = useState(true);
 
@@ -129,12 +139,27 @@ export default function DrillBody({ initial }) {
     setPrepNote("Fetching Move Data in the Background (Progress in the Console Window). Press Refresh in a Few Minutes.");
   };
 
+  // start a step of Today's Opening Practice with its own line, colour and focus
+  const startStep = async (step, k) => {
+    const wf = step.kind === "weak";
+    setTarget(step.line); setSide(step.side); setWeakFocus(wf); setMemorize(false);
+    setBusy(true); setError(null); setSel(null); setHintSq([]); setMissedHere(false);
+    audio();
+    const res = await post("/api/drill/start", { target: step.line, side: step.side, plies, memorize: false, offbeat, source, weak: wf, at_end: false });
+    setBusy(false);
+    if (res.error) { setError(res.error); setSt(null); return; }
+    playSounds(res.sounds);
+    setSt({ ...res, drillTarget: step.line });
+    markDone(k);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const begin = async (override) => {
     const tgt = typeof override === "string" ? override : target;
     setBusy(true); setError(null); setSel(null); setHintSq([]); setMissedHere(false);
     audio();  // unlock audio on this click
     const fromPrep = typeof override === "string";
-    const res = await post("/api/drill/start", { target: tgt, side, plies, memorize, offbeat, source, at_end: fromPrep });
+    const res = await post("/api/drill/start", { target: tgt, side, plies, memorize, offbeat, source, weak: weakFocus, at_end: fromPrep });
     setBusy(false);
     if (res.error) { setError(res.error); setSt(null); return; }
     playSounds(res.sounds);
@@ -143,7 +168,7 @@ export default function DrillBody({ initial }) {
 
   const send = async (uci) => {
     setBusy(true);
-    const res = await post("/api/drill/move", { target: st && st.drillTarget ? st.drillTarget : target, side, plies: (st && st.plies) || plies, moves: st.moves, move: uci, retry: missedHere, memorize, offbeat, top3, source });
+    const res = await post("/api/drill/move", { target: st && st.drillTarget ? st.drillTarget : target, side, plies: (st && st.plies) || plies, moves: st.moves, move: uci, retry: missedHere, memorize, offbeat, top3, source, weak: weakFocus });
     setBusy(false); setSel(null); setHintSq([]);
     if (res.error) { setError(res.error); return; }
     if (res.kind === "illegal") { if (sound) SFX.error(); setSt({ ...st, message: res.message, kind: "illegal" }); return; }
@@ -203,6 +228,44 @@ export default function DrillBody({ initial }) {
   return (
     <div className="columns">
       <div className="col">
+        {initial.plan && (
+          <section className="panel plan-panel">
+            <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+              <h2 className="panel-title" style={{ margin: 0 }}>Today&rsquo;s Opening Practice</h2>
+              <span className="muted" style={{ fontSize: 13.5 }}>About {initial.plan.minutes} Minutes</span>
+            </div>
+            {initial.plan.steps.length === 0 ? (
+              <p className="empty-note">Nothing Due Today. Pick Any Line Below, or Import More Games for a Fresh Plan.</p>
+            ) : (
+              <ol className="plan-steps">
+                {initial.plan.steps.map((stp, k) => {
+                  const done = planDone.includes(stp.kind);
+                  return (
+                    <li key={k} className={done ? "is-done" : ""}>
+                      <div className="plan-main">
+                        <div className="plan-title">{stp.title} <span className="muted">&middot; {stp.minutes} Min</span></div>
+                        <div className="plan-detail">{stp.detail}</div>
+                      </div>
+                      {stp.href
+                        ? <a className="btn btn-ghost" href={stp.href} onClick={() => markDone(stp.kind)}>{done ? "Done \u2713" : "Open"}</a>
+                        : <button className="btn" type="button" disabled={busy} onClick={() => startStep(stp, stp.kind)}>{done ? "Again" : "Start"}</button>}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            {initial.plan.extras.length > 0 && (
+              <div className="plan-extras">
+                <span className="muted">If You Have More Time:</span>
+                {initial.plan.extras.map((x, k) => <a key={k} href={x.href}>{x.title}</a>)}
+              </div>
+            )}
+            <div className="plan-week muted">
+              This Week: {initial.plan.fixed_week} Weak Spot{initial.plan.fixed_week === 1 ? "" : "s"} Fixed &middot; {initial.plan.due} Still Due &middot; {initial.plan.mastered} Fixed in Total
+              {weakFocus && <span> &middot; <b style={{ color: "var(--brass-light)" }}>Weak-Spot Focus On</b> <a href="#" onClick={(e) => { e.preventDefault(); setWeakFocus(false); }}>Turn Off</a></span>}
+            </div>
+          </section>
+        )}
         <section className="panel">
           <h2 className="panel-title" style={{ marginBottom: 11.2 }}>Choose a Line</h2>
           <div className="field">
@@ -359,7 +422,7 @@ export default function DrillBody({ initial }) {
       <div className="col col-side">
         <section className="panel">
           <div className="panel-head">
-            <h2 className="panel-title">{st ? st.label : "Opening Trainer"}</h2>
+            <h2 className="panel-title">{st ? st.label : "Opening Practice"}</h2>
             <span className="panel-note">
               {st ? (st.done ? (st.final_eval ? <span className="eval-badge">Final: {st.final_eval}</span> : "Line Complete")
                              : myTurn ? "Your Move" : "") : ""}
@@ -369,7 +432,7 @@ export default function DrillBody({ initial }) {
           <div className="board">
             {ranks.map((r, ri) => files.map((f, fi) => {
               const sq = f + r;
-              const light = (FILES.indexOf(f) + r) % 2 === 1;
+              const light = (FILES.indexOf(f) + r) % 2 === 0;  // a1 is dark, h1 light
               const piece = pieces[sq];
               const isLast = st && st.last && (st.last[0] === sq || st.last[1] === sq);
               const isSel = sel === sq;

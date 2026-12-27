@@ -2,7 +2,7 @@
 kept between launches.
 
   lines     the lines ticked on the Setup page ({name, path})
-  recent    lines recently trained in the Opening Trainer (newest first, max 8)
+  recent    lines recently trained in Opening Practice (newest first, max 8)
   settings  colour, Drill / Sideline / Main Line Only
 """
 from __future__ import annotations

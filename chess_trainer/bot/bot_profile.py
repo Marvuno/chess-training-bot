@@ -51,7 +51,7 @@ class BotProfile:
     serious: bool = False                     # tournament rules: no coach, no chat commands
     sideline_chance: Optional[float] = None   # overrides SIDELINE_CHANCE
     weak_steer: Optional[float] = None        # overrides WEAK_SPOT_STEER
-    aggressive: bool = False                  # forcing moves when they cost almost nothing
+    aggressive: bool = False                  # Aggressive style: trap moves (tournament_styles.trap_move)
     game_line: List[str] = field(default_factory=list)  # this game's chosen opening (moves)
 
     def get_openings_choice_from_user(self) -> None:

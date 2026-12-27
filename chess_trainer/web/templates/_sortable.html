@@ -17,14 +17,19 @@
         var asc = th.getAttribute("data-dir") !== "asc";
         ths.forEach(function (h) { h.removeAttribute("data-dir"); });
         th.setAttribute("data-dir", asc ? "asc" : "desc");
-        var rows = Array.prototype.slice.call(body.rows).filter(function (r) { return r.cells.length === ths.length; });
-        rows.sort(function (a, b) {
-          var x = key(a.cells[i]), y = key(b.cells[i]);
+        // rows with class "var" (an opening's variations) stay under the row above them
+        var groups = [];
+        Array.prototype.slice.call(body.rows).forEach(function (r) {
+          if (r.cells.length !== ths.length) return;
+          if (r.classList.contains("var") && groups.length) groups[groups.length - 1].push(r); else groups.push([r]);
+        });
+        groups.sort(function (ga, gb) {
+          var x = key(ga[0].cells[i]), y = key(gb[0].cells[i]);
           if (x === "\u2014" || x === "") return 1; if (y === "\u2014" || y === "") return -1;
           if (typeof x === "number" && typeof y === "number") return asc ? x - y : y - x;
           return asc ? String(x).localeCompare(String(y)) : String(y).localeCompare(String(x));
         });
-        rows.forEach(function (r) { body.appendChild(r); });
+        groups.forEach(function (g) { g.forEach(function (r) { body.appendChild(r); }); });
       });
     });
   });
