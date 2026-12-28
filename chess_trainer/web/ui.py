@@ -967,6 +967,11 @@ try:
 except Exception as e:
     print(f"[repertoire] could not restore: {e}")
 ensure_listener()
+try:  # Telegram menu (only when TELEGRAM_TOKEN is set)
+    from chess_trainer.web import telegram_bot
+    telegram_bot.start()
+except Exception as e:
+    print(f"[telegram] could not start: {e}")
 
 
 if __name__ == "__main__":

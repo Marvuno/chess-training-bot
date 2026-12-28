@@ -302,6 +302,11 @@ Import convention: `from chess_trainer.<group> import <module>` (e.g. `from ches
 - It is created by misses in bot games, in Opening Practice, and (if `IMPORT_WEAK_SPOTS=on`) in imported games.
 - A spot is **mastered** after `WEAK_SPOT_MASTERED` (3) correct visits in a row. Mastered spots are no longer counted.
 
+### Telegram menu (`web/telegram_bot.py`)
+- Started at import of `ui.py` (`telegram_bot.start()`), only when `TELEGRAM_TOKEN` (or `TELEGRAM_BOT_TOKEN`) is set. Long-polls `getUpdates` in a daemon thread via `requests`; no webhook, no extra package.
+- Answers only `TELEGRAM_CHAT_ID`; with no chat ID set it replies to any message with that chat's ID and does nothing else. Never log or echo the token.
+- Only four features, by the user's choice: Play, Championship, Import, Competitor Analysis (no review, practice or report card in Telegram). Callback data: `m` menu, `play[:sf|maia[:color]]`, `ch[:next|new[:style[:sf|maia]]|ab|ab!]`, `im[:lichess|chesscom|catchup]`, `co[:pid]` (per your colour: `steer_by[yc][0]` weakest opening and `plans[yc][0]` move order). Screens return `(html_text, keyboard)` and edit the message in place; import runs in a thread and messages when done. Reuses `create_challenge`, `create_tournament_challenge`, `tournament.*`, `lichess_import.start`, `scout.profiles/build_report`. Dynamic text is HTML-escaped.
+
 ### Report card (`web/templates/report.html`, data `review/dashboard.py`)
 - The Report Card only reports (the user's view: "a teacher's report card"); practising lives in Opening Practice. No practice plan on this page.
 - **One data layer:** `dashboard.games(source, color, period, speed)` normalises Lichess, Chess.com and Castle games into one shape (`src`, `family`, `opening`, `color`, `score`, `expected`, `accuracy`, `errors`, `book_exit`, `eval12`, `ts`, `speed`, `url`, ...; Castle games also `engine`, `raw`). Sources: `all`, `real` (Lichess + Chess.com; `online` is an alias), `lichess`, `chesscom`, `castle`.

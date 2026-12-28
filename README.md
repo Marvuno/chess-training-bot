@@ -313,6 +313,26 @@ Findings from fewer than 20 games carry a **Low Confidence** tag. In the Opening
 
 ---
 
+## 8c. Telegram Menu (use the bot from your phone)
+While the app is running on your PC, you can control it from Telegram with buttons.
+
+**Set up (once):**
+1. In Telegram, message **@BotFather**, send `/newbot`, and follow the steps. It gives you a token.
+2. Add it to `.env`: `TELEGRAM_TOKEN="..."`. Restart `LAUNCH.bat`.
+3. Send any message to your new bot. It replies with your chat ID (only until you set it).
+4. Add `TELEGRAM_CHAT_ID="..."` to `.env` and restart `LAUNCH.bat`. From now on the bot answers only you.
+
+**Use it:** send `/menu`.
+
+| Button | What it does |
+|---|---|
+| ♟ Play a Game | Pick Stockfish or Maia, then your colour. The bot sends the Lichess challenge and a link to accept it. |
+| 🏆 Championship | Score and next colour. Play Next Game, Start a New One (style and opponent), or Abandon. Fixed Openings can only be started on the web page. |
+| ⬇ Import Games | Import Lichess or Chess.com games, or catch up older games. It messages you when it's done. |
+| 👥 Competitor Analysis | Pick a scouted player. For each colour you play: their weakest opening, and the best move order to steer them into it (how often they go along, and how they score there). |
+
+Nothing needs to be reachable from the internet: the app asks Telegram for new button presses. It only works while the app is running.
+
 ## 9. How the opening book grows
 
 When you train an opening, the app automatically downloads deeper moves for it from the Lichess masters database in the background, once per opening (up to move 12 by default). After that, everything runs from your local file. Club moves are fetched only when needed and are cached.
@@ -381,6 +401,7 @@ Add any of these to `.env` only if you want to change the default.
 | `DRILL_WEAK_SPOT_STEER` | 0.30 | Opening Practice: same (Weak-Spot Focus uses 0.9) |
 | `PRACTICE_MINUTES` | 15 | Length of Today's Opening Practice |
 | `MISTAKE_CHECK_TIME` | 0.1 | Seconds Stockfish spends on each mistake position (to spot Hard Positions) |
+| `TELEGRAM_TOKEN` / `TELEGRAM_CHAT_ID` | (none) | Telegram menu: your bot's token and your own chat ID (see 8c) |
 | `PEER_GAP` | 100 | Skills vs Your Peers: opponents within this many rating points count as peers |
 | `WEAK_SPOT_MASTERED` | 3 | Correct answers in a row to master a weak spot |
 | `BOOK_MAX_PLY` | 24 | How many half-moves the bot plays from the book |
